@@ -130,7 +130,7 @@ header .hbtn{margin-top:10px;justify-content:flex-start;align-items:center;flex-
 </style>
 </head>
 <body>
-<header><div><h1>Scan PDF <small id="ver" style="font-size:11px;font-weight:500;opacity:.6">bản 13</small></h1><span id="cnt">Chưa có trang nào</span></div>
+<header><div><h1>Scan PDF <small id="ver" style="font-size:11px;font-weight:500;opacity:.6">bản 14</small></h1><span id="cnt">Chưa có trang nào</span></div>
 <div class="hbtn"><button id="bHist" class="hb">File PDF đã tạo</button><button id="bInst" class="hb" hidden>Cài vào màn hình chính</button></div></header>
 <div class="warn" id="inapp" hidden><span>Bạn đang mở app bên trong Zalo/Viber/Facebook nên <b>không gửi hay lưu file PDF được</b>. Hãy mở bằng Chrome.</span><a id="openChrome" href="#">Mở bằng Chrome</a></div>
 <main id="main"></main>
@@ -199,7 +199,7 @@ header .hbtn{margin-top:10px;justify-content:flex-start;align-items:center;flex-
 const $ = s => document.querySelector(s);
 const MAX = 2400;
 /* Tự lấy bản mới nhất: trang web được lưu đệm, nên hỏi số phiên bản thật rồi tải lại nếu cũ */
-const APP_VER = 13;
+const APP_VER = 14;
 fetch('version.json?t=' + Date.now(), { cache: 'no-store' }).then(r => r.json()).then(j => {
   if (j && j.v > APP_VER && !sessionStorage.getItem('upd' + j.v)) { sessionStorage.setItem('upd' + j.v, '1'); location.replace(location.pathname + '?v=' + j.v) }
 }).catch(() => {});const FILTERS = [['color', 'Màu'], ['bw', 'Trắng đen'], ['gray', 'Xám'], ['orig', 'Ảnh gốc']];
@@ -584,7 +584,7 @@ async function openCam() {
   try { await C.vid.play() } catch (e) {}
   try { $('#cAuto').checked = localStorage.getItem('scanAuto') === '1' } catch (e) {}
   $('#cBook').checked = S.book;
-  C.on = true; C.quad = null; C.stable = 0; C.armed = true; camCount(); requestAnimationFrame(camLoop);
+  C.on = true; C.quad = C.raw = C.cand = C.ic = null; C.stable = 0; C.armed = true; camCount(); requestAnimationFrame(camLoop);
 }
 function closeCam() {
   C.on = false; if (C.stream) C.stream.getTracks().forEach(t => t.stop()); C.stream = null; C.torch = false;
@@ -602,7 +602,8 @@ function vidRect() {
 function camLoop(t) {
   if (!C.on) return; requestAnimationFrame(camLoop);
   if (C.det || t - C.last < 50 || !C.vid.videoWidth || !WK) return; C.last = t; C.det = true;
-  const vw = C.vid.videoWidth, vh = C.vid.videoHeight, k = Math.min(1, 480 / Math.max(vw, vh));
+  /* giấy ở xa (nhỏ trong khung) thì dò trên ảnh lớn hơn cho góc khỏi rung */
+  const vw = C.vid.videoWidth, vh = C.vid.videoHeight, far = C.quad && area(C.quad) < vw * vh * .3, k = Math.min(1, (far ? 720 : 480) / Math.max(vw, vh));
   /* nhận diện nhanh chạy nền trên ảnh thu nhỏ; lúc chụp mới dò kỹ */
   createImageBitmap(C.vid, { resizeWidth: Math.round(vw * k), resizeHeight: Math.round(vh * k), resizeQuality: 'low' })
     .then(bmp => wcall('detect', { bmp, fast: true }, [bmp]))
@@ -610,42 +611,90 @@ function camLoop(t) {
     .catch(() => {}).finally(() => { C.det = false });
 }
 function onDetect(q, vw, vh) {
-  const diag = Math.hypot(vw, vh);
-  C.n = (C.n || 0) + 1; if (!q) C.miss = (C.miss || 0) + 1;
-  /* một khung hình lỡ không thấy giấy thì giữ khung cũ, chỉ bỏ khi mất 4 lần liền */
-  if (!q && C.quad && C.miss < 4) { q = C.quad; }
-  else if (q) C.miss = 0;
-  if (q && C.quad && q !== C.quad) {
-    const mv = Math.max(...q.map((p, i) => Math.hypot(p[0] - C.quad[i][0], p[1] - C.quad[i][1]))) / diag;
-    if (mv < .03) C.stable += 1; else if (mv > .06) C.stable = 0;
-    if (mv > .1) C.armed = true;
-    q = q.map((p, i) => [C.quad[i][0] * .3 + p[0] * .7, C.quad[i][1] * .3 + p[1] * .7]);
-  } else if (!q) { C.stable = 0; C.armed = true }
-  C.quad = q; drawCam();
-  const auto = $('#cAuto').checked;
-  if (performance.now() - C.shotAt > 1200)
-    $('#cHint').textContent = !cvOk ? 'Đang tải bộ nhận diện mép giấy (lần đầu hơi lâu)…' : !q ? 'Đưa cả 4 góc trang giấy vào khung hình' : auto ? (C.armed ? 'Giữ yên máy…' : 'Lật sang trang tiếp theo') : 'Đã khớp mép giấy – bấm nút chụp';
-  if (auto && q && C.armed && C.stable >= 6) { C.armed = false; shoot() }
+  const diag = Math.hypot(vw, vh), dmv = (a, b) => Math.max(...a.map((p, i) => Math.hypot(p[0] - b[i][0], p[1] - b[i][1]))) / diag;
+  C.n = (C.n || 0) + 1;
+  const done = () => {
+    drawCam(); const auto = $('#cAuto').checked;
+    if (performance.now() - C.shotAt > 1200 && performance.now() - (C.focusAt || 0) > 1500)
+      $('#cHint').textContent = !cvOk ? 'Đang tải bộ nhận diện mép giấy (lần đầu hơi lâu)…' : !C.quad ? 'Đưa cả 4 góc trang giấy vào khung hình' : auto ? (C.armed ? 'Giữ yên máy…' : 'Lật sang trang tiếp theo') : 'Đã khớp mép giấy – bấm nút chụp';
+    if (auto && C.quad && C.armed && C.stable >= 6) { C.armed = false; shoot() }
+  };
+  if (!q) {
+    /* lỡ vài khung hình không thấy giấy thì giữ khung cũ, mất 5 lần liền mới bỏ */
+    C.miss = (C.miss || 0) + 1; C.cand = null;
+    if (!(C.quad && C.miss < 5)) { C.quad = C.raw = null; C.stable = 0; C.armed = true }
+    return done();
+  }
+  C.miss = 0;
+  if (!C.quad) { C.quad = C.raw = q; C.stable = 0; return done() }
+  /* khung khác hẳn (dò nhầm 1 lần, hoặc đổi trang): chỉ đổi khi 2 lần liền cùng thấy khung mới */
+  if (dmv(q, C.quad) > .08) {
+    if (C.cand && dmv(q, C.cand) < .04) { C.quad = C.raw = q; C.cand = null; C.stable = 0; C.armed = true }
+    else C.cand = q;
+    return done();
+  }
+  C.cand = null;
+  const mv = dmv(q, C.raw || q), jump = dmv(q, C.quad); C.raw = q;
+  if (mv < .025) C.stable += 1; else if (mv > .05) C.stable = 0;
+  if (mv > .1) C.armed = true;
+  /* làm mượt: rung nhỏ thì khung gần như đứng yên, di chuyển thật thì khung bám theo nhanh */
+  const a = jump < .012 ? .15 : jump < .04 ? .45 : .8;
+  C.quad = C.quad.map((p, i) => [p[0] + (q[i][0] - p[0]) * a, p[1] + (q[i][1] - p[1]) * a]);
+  done();
+}
+/* chạm vào màn hình: lấy nét tại chỗ chạm */
+C.ov.addEventListener('pointerdown', async e => {
+  if (!C.track || !C.vid.videoWidth) return;
+  const r = vidRect(), b = C.ov.getBoundingClientRect();
+  const x = Math.min(1, Math.max(0, (e.clientX - b.left - r.x) / (C.vid.videoWidth * r.s))), y = Math.min(1, Math.max(0, (e.clientY - b.top - r.y) / (C.vid.videoHeight * r.s)));
+  C.focusAt = performance.now(); $('#cHint').textContent = 'Đang lấy nét…';
+  C.focusPt = [e.clientX - b.left, e.clientY - b.top]; drawCam(); setTimeout(() => { C.focusPt = null; drawCam() }, 900);
+  try { await C.track.applyConstraints({ advanced: [{ pointsOfInterest: [{ x, y }], focusMode: 'single-shot' }] }) } catch (er) {}
+  setTimeout(() => { if (C.track) C.track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {}) }, 2500);
+});
+/* ảnh tĩnh độ phân giải đầy đủ của camera (nét hơn khung video nhiều khi chụp xa) */
+async function grabPhoto() {
+  if (!('ImageCapture' in window) || !C.track || C.torch) return null;
+  try {
+    C.ic = C.ic || new ImageCapture(C.track);
+    const set = {}; try { const pc = await C.ic.getPhotoCapabilities(); if (pc.fillLightMode && pc.fillLightMode.includes('off')) set.fillLightMode = 'off' } catch (e) {}
+    const blob = await Promise.race([C.ic.takePhoto(set), new Promise((_, no) => setTimeout(() => no(new Error('chậm')), 4000))]);
+    const bm = await createImageBitmap(blob, { imageOrientation: 'from-image' });
+    const vw = C.vid.videoWidth, vh = C.vid.videoHeight;
+    /* ảnh tĩnh phải cùng chiều (dọc/ngang) và lớn hơn khung video thì mới dùng */
+    if ((bm.width > bm.height) !== (vw > vh) || Math.max(bm.width, bm.height) <= Math.max(vw, vh) * 1.1) { bm.close(); return null }
+    return bm;
+  } catch (e) { return null }
 }
 function drawCam() {
   const c = C.ov, dpr = window.devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight;
   if (c.width !== Math.round(W * dpr)) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr) }
   const x = c.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0); x.clearRect(0, 0, W, H);
-  if (!C.quad) return;
+  if (!C.quad) { if (C.focusPt) { x.lineWidth = 3; x.strokeStyle = '#ffd43b'; x.beginPath(); x.arc(C.focusPt[0], C.focusPt[1], 34, 0, 7); x.stroke() } return }
   const r = vidRect(), pts = C.quad.map(([a, b]) => [r.x + a * r.s, r.y + b * r.s]), ok = C.stable >= 4;
   x.beginPath(); pts.forEach(([a, b], i) => i ? x.lineTo(a, b) : x.moveTo(a, b)); x.closePath();
   x.fillStyle = ok ? 'rgba(46,204,113,.22)' : 'rgba(232,89,12,.18)'; x.fill();
   x.lineWidth = 4; x.strokeStyle = ok ? '#2ecc71' : '#e8590c'; x.stroke();
   x.fillStyle = '#fff'; pts.forEach(([a, b]) => { x.beginPath(); x.arc(a, b, 7, 0, 7); x.fill() });
+  if (C.focusPt) { x.lineWidth = 3; x.strokeStyle = '#ffd43b'; x.beginPath(); x.arc(C.focusPt[0], C.focusPt[1], 34, 0, 7); x.stroke() }
 }
 /* chụp: lấy khung hình gốc rồi giao cho nền xử lý, camera chụp tiếp được ngay */
 async function shoot() {
   if (C.busy || !C.vid.videoWidth) return; C.busy = true;
   const fl = $('#cFlash'); fl.classList.add('on'); setTimeout(() => fl.classList.remove('on'), 60);
   try {
-    let src;
-    try { src = await createImageBitmap(C.vid) } catch (e) { src = mk(C.vid.videoWidth, C.vid.videoHeight); src.getContext('2d').drawImage(C.vid, 0, 0) }
-    addPage(src, C.quad && C.quad.map(p => p.slice()), S.book); camCount();
+    const vw = C.vid.videoWidth, vh = C.vid.videoHeight, hint0 = C.quad && C.quad.map(p => p.slice());
+    let src = null, hint = hint0;
+    $('#cHint').textContent = 'Đang chụp ảnh nét…';
+    const ph = await grabPhoto();
+    if (ph) {
+      /* đổi khung đã khớp lúc ngắm sang toạ độ ảnh tĩnh (cùng tâm, khớp theo cạnh dài) */
+      const s = Math.max(ph.width, ph.height) / Math.max(vw, vh), ox = (ph.width - vw * s) / 2, oy = (ph.height - vh * s) / 2;
+      src = ph; hint = hint0 && hint0.map(([a, b]) => [a * s + ox, b * s + oy]);
+    } else {
+      try { src = await createImageBitmap(C.vid) } catch (e) { src = mk(vw, vh); src.getContext('2d').drawImage(C.vid, 0, 0) }
+    }
+    addPage(src, hint, S.book); camCount();
     C.shotAt = performance.now(); $('#cHint').textContent = S.book ? 'Đã chụp – đang tách 2 trang sách' : `Đã chụp trang ${S.pages.length} – đang tự căn trang`;
   } catch (e) { toast('Chụp bị lỗi, thử lại') }
   C.stable = 0; setTimeout(() => { C.busy = false }, 350);
@@ -947,7 +996,7 @@ addEventListener('appinstalled', () => { $('#bInst').hidden = true; toast('Đã 
   }
 }
 render(); restore();
-window.__scan = { S, detect, detectBest, cvReady: () => cvOk, hasWorker: () => !!WK, wcall, addPage, outSize, warp, applyFilter, makePDF, finishPage, render, invalidate, mk, C, DB, buildPDF, persist, restore, ocrPage };
+window.__scan = { S, detect, detectBest, cvReady: () => cvOk, hasWorker: () => !!WK, wcall, addPage, outSize, warp, applyFilter, makePDF, finishPage, render, invalidate, mk, C, DB, buildPDF, persist, restore, ocrPage, onDetect };
 }
 </script>
 </body>
