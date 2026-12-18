@@ -175,11 +175,11 @@ legend{font-weight:600;margin-bottom:6px}
 {
 const $ = s => document.querySelector(s);
 const MAX = 2400;
-const FILTERS = [['bw', 'Trắng đen'], ['gray', 'Xám'], ['color', 'Màu rõ'], ['orig', 'Ảnh gốc']];
+const FILTERS = [['color', 'Màu'], ['bw', 'Trắng đen'], ['gray', 'Xám'], ['orig', 'Ảnh gốc']];
 const QUAL = { lo: { side: 1240, q: .55 }, mid: { side: 1754, q: .7 }, hi: { side: 2480, q: .88 } };
-const S = { pages: [], filter: 'bw', pdf: null, edit: null };
+const S = { pages: [], filter: 'color', pdf: null, edit: null };
 let dl = null, uid = 0;
-try { S.filter = localStorage.getItem('scanFilter') || 'bw'; const q = localStorage.getItem('scanQ'); if (q) document.querySelector(`input[name=q][value=${q}]`).checked = true } catch (e) {}
+try { S.filter = localStorage.getItem('scanFilter2') || 'color'; const q = localStorage.getItem('scanQ'); if (q) document.querySelector(`input[name=q][value=${q}]`).checked = true } catch (e) {}
 if (window.claude && claude.use) claude.use('downloads').then(d => { dl = d }).catch(() => {});
 
 /* ---------- tiện ích ảnh ---------- */
@@ -242,7 +242,7 @@ function detect(c) {
 let WK = null, wid = 0, cvOk = false;
 const pend = new Map();
 try {
-  WK = new Worker('worker.js?v=5');
+  WK = new Worker('worker.js?v=8');
   WK.onmessage = e => {
     const d = e.data; if (d.type === 'cv') { cvOk = d.ready; return }
     const p = pend.get(d.id); if (!p) return; pend.delete(d.id); d.err ? p.rej(new Error(d.err)) : p.res(d);
@@ -291,8 +291,11 @@ function aspect(q, u0, v0, maxDim) {
   const [a1, a2, a3] = n2, [b1, b2, b3] = n3;
   if (Math.abs(a3 * b3) < 1e-9) return null;
   const f2 = -((a1 * b1 - (a1 * b3 + a3 * b1) * u0 + a3 * b3 * u0 * u0) + (a2 * b2 - (a2 * b3 + a3 * b2) * v0 + a3 * b3 * v0 * v0)) / (a3 * b3);
-  if (!(f2 > 0)) return null;
-  const f = Math.sqrt(f2); if (f < maxDim * .3 || f > maxDim * 6) return null;
+  /* tiêu cự ước tính hay bị nhiễu khi chụp gần như thẳng từ trên xuống: khi đó dùng tiêu cự điện thoại thông thường */
+  let f = f2 > 0 ? Math.sqrt(f2) : 0; if (!(f > maxDim * .5 && f < maxDim * 2.2)) f = maxDim * .8;
+  { /* một cặp cạnh đối gần song song (nghiêng 1 chiều) thì không ước tính được tiêu cự */
+    const ang = (p, q, r, s) => { const ux = q[0] - p[0], uy = q[1] - p[1], vx = r[0] - s[0], vy = r[1] - s[1]; return Math.abs(Math.asin(Math.max(-1, Math.min(1, (ux * vy - uy * vx) / (Math.hypot(ux, uy) * Math.hypot(vx, vy)))))) };
+    if (ang(tl, tr, br, bl) < .06 || ang(tl, bl, br, tr) < .06) f = maxDim * .8 }
   const nn = n => { const x = (n[0] - u0 * n[2]) / f, y = (n[1] - v0 * n[2]) / f; return x * x + y * y + n[2] * n[2] };
   const r = Math.sqrt(nn(n2) / nn(n3)); return isFinite(r) && r > 0 ? r : null;
 }
@@ -374,7 +377,7 @@ function scaleTo(c, side) {
 
 /* ---------- trang ---------- */
 function setPage(p, r) {
-  p.quad = r.quad; p.out = r.out; if (r.orig) p.orig = r.orig; p.found = r.found;
+  p.quad = r.quad; if (r.rot != null) p.rot = r.rot; p.out = r.out; if (r.orig) p.orig = r.orig; p.found = r.found;
   if (p.thumb) URL.revokeObjectURL(p.thumb);
   p.thumb = URL.createObjectURL(r.thumb); p.w = r.w; p.h = r.h;
 }
@@ -399,7 +402,7 @@ function addPage(source, hint) {
   p.ready = (async () => {
     if (WK) {
       const bmp = source instanceof ImageBitmap ? source : await createImageBitmap(source);
-      setPage(p, await wcall('process', { bmp, quad: null, hint: hint || null, filter: p.filter, rot: 0, maxSide: MAX, makeOrig: true }, [bmp]));
+      setPage(p, await wcall('process', { bmp, quad: null, hint: hint || null, filter: p.filter, rot: 0, autoRot: true, maxSide: MAX, makeOrig: true }, [bmp]));
     } else {
       const src = source instanceof ImageBitmap ? bmpToCanvas(source) : scaleTo(source, MAX);
       p.orig = await toBlob(src, .92); p.quad = detect(src); await finishPage(p, src);
@@ -454,7 +457,7 @@ const tick = () => new Promise(r => setTimeout(r, 30));
 $('#main').addEventListener('click', async e => {
   const fb = e.target.closest('button[data-all]');
   if (fb) {
-    const f = fb.dataset.all; S.filter = f; try { localStorage.setItem('scanFilter', f) } catch (er) {}
+    const f = fb.dataset.all; S.filter = f; try { localStorage.setItem('scanFilter2', f) } catch (er) {}
     busy('Đang chờ các trang xử lý xong…'); await Promise.all(S.pages.map(p => p.ready));
     const n = S.pages.length;
     for (let i = 0; i < n; i++) {
@@ -636,7 +639,7 @@ $('#eNext').onclick = async () => {
   const ed = S.edit; if (ed.stage === 1) { stage(2); return }
   busy('Đang lưu trang…'); await tick();
   const p = ed.p; p.quad = ed.quad; p.rot = ed.rot; p.filter = ed.filter;
-  S.filter = ed.filter; try { localStorage.setItem('scanFilter', ed.filter) } catch (e) {}
+  S.filter = ed.filter; try { localStorage.setItem('scanFilter2', ed.filter) } catch (e) {}
   await finishPage(p, ed.src, ed.warped);
   if (ed.isNew) S.pages.push(p);
   busy(); closeEditor(); invalidate();

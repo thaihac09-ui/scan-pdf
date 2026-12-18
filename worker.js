@@ -37,6 +37,7 @@ async function handle(m) {
     return { data: { quad: findQuad(img, !!m.fast), ready: true } };
   }
   if (m.cmd === 'process') return processPage(m);
+  if (m.cmd === 'orient') { const b = m.bmp, o = new OffscreenCanvas(b.width, b.height), x = o.getContext('2d'); x.drawImage(b, 0, 0); return { data: upsideDown(x.getImageData(0, 0, b.width, b.height)) } }
   if (m.cmd === 'encode') {
     const bmp = await createImageBitmap(m.blob), s = Math.min(1, m.side / Math.max(bmp.width, bmp.height));
     const w = Math.round(bmp.width * s), h = Math.round(bmp.height * s), oc = new OffscreenCanvas(w, h), x = oc.getContext('2d');
@@ -129,24 +130,30 @@ function findQuad(img, fast) {
         if (ca < total * .05) { c.delete(); continue }
         const hull = new cv.Mat(); cv.convexHull(c, hull);
         const ha = cv.contourArea(hull), peri = cv.arcLength(hull, true);
-        let q = null, rect = false;
-        for (const eps of [.015, .02, .03, .045, .06, .08, .1]) {
+        const qs = []; let poly = null;
+        for (const eps of [.01, .015, .02, .03, .045, .06, .08, .1]) {
           const ap = new cv.Mat(); cv.approxPolyDP(hull, ap, eps * peri, true); const n = ap.rows;
-          if (n === 4) { q = []; for (let j = 0; j < 4; j++) q.push([ap.data32S[j * 2], ap.data32S[j * 2 + 1]]) }
-          ap.delete(); if (n <= 4) break;
+          const pts = []; for (let j = 0; j < n; j++) pts.push([ap.data32S[j * 2], ap.data32S[j * 2 + 1]]);
+          ap.delete();
+          if (n >= 5 && n <= 10 && !poly) poly = pts;
+          if (n === 4) { qs.push([pts, false]); break }
+          if (n < 4) break;
         }
-        if (!q) {
+        /* góc gấp / góc rách: kéo dài 4 mép dài nhất, lấy giao điểm làm góc thật */
+        if (poly) { const v = longest4(poly); if (v) qs.push([v, false]) }
+        if (!qs.length) {
           const r = cv.minAreaRect(hull), an = r.angle * Math.PI / 180, bb = Math.cos(an) * .5, a = Math.sin(an) * .5, w = r.size.width, h = r.size.height, x = r.center.x, y = r.center.y;
           const p0 = [x - a * h - bb * w, y + bb * h - a * w], p1 = [x + a * h - bb * w, y - bb * h - a * w];
-          q = [p0, p1, [2 * x - p0[0], 2 * y - p0[1]], [2 * x - p1[0], 2 * y - p1[1]]];
-          rect = true;
+          qs.push([[p0, p1, [2 * x - p0[0], 2 * y - p0[1]], [2 * x - p1[0], 2 * y - p1[1]]], true]);
         }
         hull.delete(); c.delete();
-        q = order4(q); if (!convex(q)) continue;
-        const qa = area(q); if (qa < total * .05 || qa > total * .98) continue;
-        const as = angleScore(q); if (as <= 0) continue;
-        const fill = Math.min(ha, qa) / Math.max(ha, qa); if (fill < .7) continue;
-        cands.push({ q, qa, as, fill, rect });
+        for (let [q, rect] of qs) {
+          q = order4(q); if (!convex(q)) continue;
+          const qa = area(q); if (qa < total * .05 || qa > total * .98) continue;
+          const as = angleScore(q); if (as <= 0) continue;
+          const fill = Math.min(ha, qa) / Math.max(ha, qa); if (fill < .7) continue;
+          cands.push({ q, qa, as, fill, rect });
+        }
       }
     }
     if (!cands.length) return null;
@@ -250,8 +257,11 @@ function aspect(q, u0, v0, maxDim) {
   const [a1, a2, a3] = n2, [b1, b2, b3] = n3;
   if (Math.abs(a3 * b3) < 1e-9) return null;
   const f2 = -((a1 * b1 - (a1 * b3 + a3 * b1) * u0 + a3 * b3 * u0 * u0) + (a2 * b2 - (a2 * b3 + a3 * b2) * v0 + a3 * b3 * v0 * v0)) / (a3 * b3);
-  if (!(f2 > 0)) return null;
-  const f = Math.sqrt(f2); if (f < maxDim * .3 || f > maxDim * 6) return null;
+  /* tiêu cự ước tính hay bị nhiễu khi chụp gần như thẳng từ trên xuống: khi đó dùng tiêu cự điện thoại thông thường */
+  let f = f2 > 0 ? Math.sqrt(f2) : 0; if (!(f > maxDim * .5 && f < maxDim * 2.2)) f = maxDim * .8;
+  { /* một cặp cạnh đối gần song song (nghiêng 1 chiều) thì không ước tính được tiêu cự */
+    const ang = (p, q, r, s) => { const ux = q[0] - p[0], uy = q[1] - p[1], vx = r[0] - s[0], vy = r[1] - s[1]; return Math.abs(Math.asin(Math.max(-1, Math.min(1, (ux * vy - uy * vx) / (Math.hypot(ux, uy) * Math.hypot(vx, vy)))))) };
+    if (ang(tl, tr, br, bl) < .06 || ang(tl, bl, br, tr) < .06) f = maxDim * .8 }
   const nn = n => { const x = (n[0] - u0 * n[2]) / f, y = (n[1] - v0 * n[2]) / f; return x * x + y * y + n[2] * n[2] };
   const r = Math.sqrt(nn(n2) / nn(n3)); return isFinite(r) && r > 0 ? r : null;
 }
@@ -352,20 +362,106 @@ async function processPage(m) {
   let quad = m.quad ? m.quad.map(([a, b]) => [a * s, b * s]) : null, found = !!quad;
   if (!quad) {
     await waitCV(20000);
-    if (cv) { const sm = scaleData(img, 1000), q = findQuad(sm.img); if (q) { quad = q.map(([a, b]) => [a / sm.s, b / sm.s]); found = true } }
-    if (!quad && m.hint) { quad = m.hint.map(([a, b]) => [a * s, b * s]); found = true }   // khung đã khớp lúc ngắm
+    const hint = m.hint ? m.hint.map(([a, b]) => [a * s, b * s]) : null;   // khung xanh đã khớp lúc ngắm
+    if (cv) {
+      const sm = scaleData(img, 1000), q = findQuad(sm.img);
+      /* so khung dò lại với khung lúc ngắm, giữ khung nào khớp mép giấy hơn */
+      const cands = [];
+      if (q) cands.push(q);
+      if (hint) cands.push(hint.map(([a, b]) => [a * sm.s, b * sm.s]));
+      if (cands.length) {
+        const best = cands.length > 1 ? pickBest(sm.img, cands) : cands[0];
+        quad = best.map(([a, b]) => [a / sm.s, b / sm.s]); found = true;
+      }
+    }
+    if (!quad && hint) { quad = hint; found = true }
     if (!quad) quad = [[0, 0], [sw, 0], [sw, sh], [0, sh]];
   }
   const [W, H] = outSize(quad, sw, sh, 2400);
   const out = cv ? cvWarp(img, quad, W, H) : jsWarp(img, quad, W, H);
+  /* lần đầu: tự xoay 180° nếu chữ đang lộn ngược */
+  let rot = m.rot;
+  if (m.autoRot) { try { if (upsideDown(out).flip) rot = 2 } catch (e) {} }
   filterImg(out, m.filter);
   let c = new OffscreenCanvas(W, H); c.getContext('2d').putImageData(out, 0, 0);
-  const r = ((m.rot % 4) + 4) % 4;
+  const r = ((rot % 4) + 4) % 4;
   if (r) { const o = new OffscreenCanvas(r % 2 ? H : W, r % 2 ? W : H), y = o.getContext('2d'); y.translate(o.width / 2, o.height / 2); y.rotate(r * Math.PI / 2); y.drawImage(c, -W / 2, -H / 2); c = o }
   const outBlob = await c.convertToBlob({ type: 'image/jpeg', quality: .92 });
   const ts = Math.min(1, 420 / Math.max(c.width, c.height)), tc = new OffscreenCanvas(Math.round(c.width * ts), Math.round(c.height * ts)), tx = tc.getContext('2d');
   tx.imageSmoothingQuality = 'high'; tx.drawImage(c, 0, 0, tc.width, tc.height);
   const thumb = await tc.convertToBlob({ type: 'image/jpeg', quality: .8 });
   const orig = m.makeOrig ? await oc.convertToBlob({ type: 'image/jpeg', quality: .88 }) : null;
-  return { data: { quad, found, out: outBlob, thumb, orig, w: c.width, h: c.height, sw, sh } };
+  return { data: { quad, found, rot: r, out: outBlob, thumb, orig, w: c.width, h: c.height, sw, sh } };
+}
+
+/* Từ đa giác 5–10 đỉnh (góc bị gấp/cắt), giữ 4 cạnh dài nhất rồi lấy giao điểm cạnh kề làm góc */
+function longest4(P) {
+  const n = P.length, E = [];
+  for (let i = 0; i < n; i++) { const a = P[i], b = P[(i + 1) % n]; E.push({ i, a, b, L: Math.hypot(b[0] - a[0], b[1] - a[1]) }) }
+  const top = E.slice().sort((x, y) => y.L - x.L).slice(0, 4).sort((x, y) => x.i - y.i);
+  const per = E.reduce((s, e) => s + e.L, 0); if (top.reduce((s, e) => s + e.L, 0) < per * .7) return null;
+  const line = e => { const dx = e.b[0] - e.a[0], dy = e.b[1] - e.a[1], L = Math.hypot(dx, dy); return { x: e.a[0], y: e.a[1], vx: dx / L, vy: dy / L } };
+  const q = [];
+  for (let k = 0; k < 4; k++) {
+    const L1 = line(top[k]), L2 = line(top[(k + 1) % 4]);
+    if (Math.abs(L1.vx * L2.vy - L1.vy * L2.vx) < .5) return null;     // 2 cạnh kề phải gần vuông góc
+    const p = cross(L1, L2); if (!p) return null; q.push(p);
+  }
+  return q;
+}
+
+/* Chấm 2–3 khung bằng mức "có mép thật", trả khung tốt nhất */
+function pickBest(img, cands) {
+  const mats = [], T = x => (mats.push(x), x);
+  try {
+    const src = T(cv.matFromImageData(img)), g = T(new cv.Mat()), e = T(new cv.Mat());
+    cv.cvtColor(src, g, cv.COLOR_RGBA2GRAY); cv.GaussianBlur(g, g, new cv.Size(5, 5), 0); cv.Canny(g, e, 25, 75);
+    let best = cands[0], bs = -1;
+    for (const q of cands) { const o = order4(q), sc = support(o, e.data, g.data, img.width, img.height); if (sc > bs) { bs = sc; best = o } }
+    return best;
+  } catch (err) { return cands[0] }
+  finally { for (const m of mats) { try { m.delete() } catch (e) {} } }
+}
+
+/* Chữ lộn ngược? Chữ Việt/Latin có nhiều nét và dấu NẰM TRÊN thân chữ (b d h k l t, chữ hoa, dấu sắc huyền hỏi ngã mũ)
+   hơn là thò xuống dưới (g p q y, dấu nặng). Đo lượng mực trên và dưới thân chữ của từng dòng. */
+function upsideDown(id) {
+  const W0 = id.width, H0 = id.height, k = Math.min(1, 1400 / H0), w = Math.round(W0 * k), h = Math.round(H0 * k);
+  const d = id.data, g = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) { const sy = Math.min(H0 - 1, (y / k) | 0); for (let x = 0; x < w; x++) { const i = (sy * W0 + Math.min(W0 - 1, (x / k) | 0)) * 4; g[y * w + x] = d[i] * .299 + d[i + 1] * .587 + d[i + 2] * .114 } }
+  const bg = background(g, w, h);
+  const ink = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i++) ink[i] = g[i] < Math.max(bg[i], 40) * .6 ? 1 : 0;
+  /* bỏ vật đen lớn (kẹp giấy, bóng): ô 16×16 có quá nửa là mực thì không tính */
+  const C = 16;
+  for (let by = 0; by < h; by += C) for (let bx = 0; bx < w; bx += C) {
+    let s = 0, n = 0; for (let y = by; y < Math.min(h, by + C); y++) for (let x = bx; x < Math.min(w, bx + C); x++) { s += ink[y * w + x]; n++ }
+    if (s > n * .5) for (let y = by; y < Math.min(h, by + C); y++) for (let x = bx; x < Math.min(w, bx + C); x++) ink[y * w + x] = 0;
+  }
+  let A = 0, B = 0, lines = 0, votes = 0;
+  /* đo theo 5 dải dọc: dòng chữ hơi nghiêng vẫn tách được */
+  const NS = 5, prof = new Float32Array(h);
+  for (let st = 0; st < NS; st++) {
+    const x0 = Math.round(w * (.04 + .92 * st / NS)), x1 = Math.round(w * (.04 + .92 * (st + 1) / NS));
+    prof.fill(0);
+    for (let y = Math.round(h * .02); y < h * .98; y++) { let c = 0; for (let x = x0; x < x1; x++) c += ink[y * w + x]; prof[y] = c }
+    const nz = Array.from(prof).filter(v => v > 0).sort((a, b) => a - b); if (nz.length < 20) continue;
+    const thr = Math.max(1, nz[Math.floor(nz.length * .9)] * .12);
+    let y = 0;
+    while (y < h) {
+      if (prof[y] < thr) { y++; continue }
+      let y2 = y; while (y2 < h && prof[y2] >= thr) y2++;
+      const L = y2 - y;
+      if (L >= 6 && L <= 60) {
+        let pk = 0; for (let j = y; j < y2; j++) pk = Math.max(pk, prof[j]);
+        let c0 = y; while (c0 < y2 && prof[c0] < pk * .5) c0++;
+        let c1 = y2 - 1; while (c1 > c0 && prof[c1] < pk * .5) c1--;
+        let a = 0, b = 0; for (let j = y; j < c0; j++) a += prof[j]; for (let j = c1 + 1; j < y2; j++) b += prof[j];
+        if (a + b > pk * .3) { A += a; B += b; lines++; votes += a > b * 1.15 ? 1 : b > a * 1.15 ? -1 : 0 }
+      }
+      y = y2;
+    }
+  }
+  const flip = lines >= 15 && votes <= -Math.max(5, lines * .04) && B > A * 1.04;
+  return { flip, A: Math.round(A), B: Math.round(B), lines, votes };
 }
