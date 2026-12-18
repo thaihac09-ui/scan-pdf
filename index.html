@@ -115,11 +115,23 @@ legend{font-weight:600;margin-bottom:6px}
 .ctop .ghost{color:#fff}
 .tog{display:flex;align-items:center;gap:8px;font-weight:600;font-size:15px;min-height:44px;padding:0 6px;cursor:pointer}
 .tog input{width:22px;height:22px;accent-color:var(--acc);margin:0}
+header .hbtn{margin-top:10px;justify-content:flex-start;align-items:center;flex-wrap:wrap;gap:8px}
+.hb{min-height:40px;padding:0 14px;border-radius:99px;background:#ffffff22;border-color:#ffffff55;color:#fff;font-size:15px}
+.fld{display:grid;gap:6px}.fld span{font-weight:600}
+.fld input{font:inherit;min-height:48px;border:1px solid var(--line);border-radius:12px;padding:0 12px;background:var(--bg);color:var(--ink);width:100%}
+.tog2{display:grid;grid-template-columns:auto 1fr;gap:12px;align-items:start;border:1px solid var(--line);border-radius:14px;padding:12px 14px;cursor:pointer}
+.tog2 input{width:22px;height:22px;margin:2px 0 0;accent-color:var(--pri)}.tog2 small{display:block;color:var(--mut);font-size:14px}
+.tog2:has(input:checked){border-color:var(--pri2);background:light-dark(#e6f2f2,#13302f)}
+#hsList{display:grid;gap:10px}
+.hf{border:1px solid var(--line);border-radius:14px;padding:12px;display:grid;gap:4px}
+.hfa{display:grid;grid-template-columns:repeat(auto-fit,minmax(70px,1fr));gap:6px;margin-top:6px}
+.hfa button{min-height:44px;padding:0 6px;font-size:15px}
 @media(prefers-reduced-motion:reduce){.spin{animation-duration:3s}}
 </style>
 </head>
 <body>
-<header><div><h1>Scan PDF <small id="ver" style="font-size:11px;font-weight:500;opacity:.6">bản 11</small></h1><span id="cnt">Chưa có trang nào</span></div></header>
+<header><div><h1>Scan PDF <small id="ver" style="font-size:11px;font-weight:500;opacity:.6">bản 12</small></h1><span id="cnt">Chưa có trang nào</span></div>
+<div class="hbtn"><button id="bHist" class="hb">File PDF đã tạo</button><button id="bInst" class="hb" hidden>Cài vào màn hình chính</button></div></header>
 <div class="warn" id="inapp" hidden><span>Bạn đang mở app bên trong Zalo/Viber/Facebook nên <b>không gửi hay lưu file PDF được</b>. Hãy mở bằng Chrome.</span><a id="openChrome" href="#">Mở bằng Chrome</a></div>
 <main id="main"></main>
 <nav class="bar"><div>
@@ -131,7 +143,7 @@ legend{font-weight:600;margin-bottom:6px}
 <input type="file" id="fPick" accept="image/*" multiple hidden>
 
 <section id="cam" class="full" hidden aria-label="Chụp tài liệu">
-  <div class="ctop"><button id="cClose" class="ghost">Đóng</button><label class="tog"><input type="checkbox" id="cAuto"> Tự chụp</label><button id="cTorch" class="ghost" hidden>Đèn</button></div>
+  <div class="ctop"><button id="cClose" class="ghost">Đóng</button><label class="tog"><input type="checkbox" id="cAuto"> Tự chụp</label><label class="tog"><input type="checkbox" id="cBook"> Sách 2 trang</label><button id="cTorch" class="ghost" hidden>Đèn</button></div>
   <div id="cStage"><video id="cVid" playsinline muted autoplay></video><canvas id="cOv"></canvas><div id="cFlash"></div><div id="cHint">Đưa trang giấy vào khung hình</div></div>
   <div class="cbar"><button id="cThumb" class="cthumb" aria-label="Xem các trang đã chụp"><img id="cThumbImg" alt="" hidden><b id="cCount">0</b></button><button id="cShot" class="shot" aria-label="Chụp trang"></button><button id="cDone" class="acc">Xong</button></div>
 </section>
@@ -142,7 +154,7 @@ legend{font-weight:600;margin-bottom:6px}
   <div id="eT1" class="tools"><button id="eAuto">Tự nhận mép giấy</button><button id="eFull">Lấy cả ảnh</button></div>
   <div id="eT2" class="tools" hidden>
     <div class="chips" id="chips"></div>
-    <button id="eRotL">Xoay trái</button><button id="eRotR">Xoay phải</button><button id="eBack">Căn lại mép</button>
+    <button id="eRotL">Xoay trái</button><button id="eRotR">Xoay phải</button><button id="eBack">Căn lại mép</button><button id="eSplit">Tách đôi (sách)</button>
   </div>
 </section>
 
@@ -155,6 +167,8 @@ legend{font-weight:600;margin-bottom:6px}
       <label class="opt"><input type="radio" name="q" value="mid" checked><b>Cân bằng</b><em id="qmid"></em><small>Rõ chữ, file vừa phải, hợp gửi Zalo/Viber</small></label>
       <label class="opt"><input type="radio" name="q" value="hi"><b>Chất lượng cao</b><em id="qhi"></em><small>Nét nhất, để in ấn hoặc lưu trữ</small></label>
     </fieldset>
+    <label class="fld"><span>Tên file</span><input id="exFn" list="fnList" autocomplete="off" enterkeyhint="done" maxlength="80"><datalist id="fnList"></datalist></label>
+    <label class="tog2"><input type="checkbox" id="exOcr"><span><b>Nhận dạng chữ</b><small>Tìm và chép được chữ trong file PDF. Lần đầu cần mạng để tải thêm khoảng 5 MB, mỗi trang mất thêm vài giây.</small></span></label>
     <button id="exGo" class="pri wide">Tạo PDF</button>
     <div class="done" id="exDone" hidden>
       <p class="fname" id="exName"></p>
@@ -168,6 +182,15 @@ legend{font-weight:600;margin-bottom:6px}
   </div>
 </section>
 
+<section id="hs" class="sheet" hidden aria-label="File PDF đã tạo">
+  <div class="card">
+    <h2>File PDF đã tạo</h2>
+    <p class="mut" id="hsInfo"></p>
+    <div id="hsList"></div>
+    <button id="hsClose" class="ghost">Đóng</button>
+  </div>
+</section>
+
 <div id="busy" hidden><div class="spin"></div><p id="busyT">Đang xử lý…</p></div>
 <div id="toast" hidden><span id="toastT"></span><button id="toastB" hidden>Hoàn tác</button></div>
 
@@ -176,15 +199,54 @@ legend{font-weight:600;margin-bottom:6px}
 const $ = s => document.querySelector(s);
 const MAX = 2400;
 /* Tự lấy bản mới nhất: trang web được lưu đệm, nên hỏi số phiên bản thật rồi tải lại nếu cũ */
-const APP_VER = 11;
+const APP_VER = 12;
 fetch('version.json?t=' + Date.now(), { cache: 'no-store' }).then(r => r.json()).then(j => {
   if (j && j.v > APP_VER && !sessionStorage.getItem('upd' + j.v)) { sessionStorage.setItem('upd' + j.v, '1'); location.replace(location.pathname + '?v=' + j.v) }
 }).catch(() => {});const FILTERS = [['color', 'Màu'], ['bw', 'Trắng đen'], ['gray', 'Xám'], ['orig', 'Ảnh gốc']];
 const QUAL = { lo: { side: 1240, q: .55 }, mid: { side: 1754, q: .7 }, hi: { side: 2480, q: .88 } };
-const S = { pages: [], filter: 'color', pdf: null, edit: null };
+const S = { pages: [], filter: 'color', paper: 'a4', book: false, pdf: null, edit: null };
 let dl = null, uid = 0;
-try { S.filter = localStorage.getItem('scanFilter2') || 'color'; const q = localStorage.getItem('scanQ'); if (q) document.querySelector(`input[name=q][value=${q}]`).checked = true } catch (e) {}
+try { S.filter = localStorage.getItem('scanFilter2') || 'color'; S.paper = localStorage.getItem('scanPaper') || 'a4'; S.book = localStorage.getItem('scanBook') === '1'; $('#exOcr').checked = localStorage.getItem('scanOcr') === '1'; const q = localStorage.getItem('scanQ'); if (q) document.querySelector(`input[name=q][value=${q}]`).checked = true } catch (e) {}
 if (window.claude && claude.use) claude.use('downloads').then(d => { dl = d }).catch(() => {});
+
+/* ---------- lưu trong máy (IndexedDB): trang đang chụp + file PDF đã tạo ---------- */
+const DB = (() => {
+  let op = null;
+  const open = () => op || (op = new Promise((res, rej) => {
+    const r = indexedDB.open('scanpdf', 1);
+    r.onupgradeneeded = () => { const d = r.result; d.createObjectStore('pages', { keyPath: 'id' }); d.createObjectStore('files', { keyPath: 'id' }); d.createObjectStore('meta') };
+    r.onsuccess = () => res(r.result); r.onerror = () => { op = null; rej(r.error) };
+  }));
+  const run = async (st, mode, fn) => { const d = await open(); return new Promise((res, rej) => { const t = d.transaction(st, mode), q = fn(t.objectStore(st)); t.oncomplete = () => res(q ? q.result : undefined); t.onerror = t.onabort = () => rej(t.error) }) };
+  return { get: (st, k) => run(st, 'readonly', s => s.get(k)), all: st => run(st, 'readonly', s => s.getAll()), keys: st => run(st, 'readonly', s => s.getAllKeys()),
+    put: (st, v, k) => run(st, 'readwrite', s => { k === undefined ? s.put(v) : s.put(v, k) }), del: (st, k) => run(st, 'readwrite', s => { s.delete(k) }) };
+})();
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+let saveT = null, saving = Promise.resolve();
+function persist() { clearTimeout(saveT); saveT = setTimeout(() => { saving = saving.then(doPersist) }, 250) }
+async function doPersist() {
+  try {
+    const ids = S.pages.map(p => p.id);
+    for (const p of S.pages) if (p.dirty && p.out && p.orig && p.thumbBlob) {
+      p.dirty = false;
+      await DB.put('pages', { id: p.id, quad: p.quad, rot: p.rot, filter: p.filter, paper: p.paper, found: p.found, w: p.w, h: p.h, orig: p.orig, out: p.out, thumb: p.thumbBlob });
+    }
+    await DB.put('meta', ids, 'order');
+    for (const k of await DB.keys('pages')) if (!ids.includes(k)) await DB.del('pages', k);
+  } catch (e) {}
+}
+async function restore() {
+  try {
+    const order = await DB.get('meta', 'order'); if (!order || !order.length) return;
+    const recs = new Map((await DB.all('pages')).map(r => [r.id, r]));
+    for (const id of order) {
+      const r = recs.get(id); if (!r || S.pages.some(p => p.id === id)) continue;
+      S.pages.push(Object.assign(r, { thumbBlob: r.thumb, thumb: URL.createObjectURL(r.thumb), ready: Promise.resolve(), paper: r.paper || 'a4' }));
+      uid = Math.max(uid, id);
+    }
+    if (S.pages.length) { render(); toast(`Đã mở lại ${S.pages.length} trang đang làm dở`) }
+  } catch (e) {}
+}
 
 /* ---------- tiện ích ảnh ---------- */
 const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c };
@@ -246,7 +308,7 @@ function detect(c) {
 let WK = null, wid = 0, cvOk = false;
 const pend = new Map();
 try {
-  WK = new Worker('worker.js?v=19');
+  WK = new Worker('worker.js?v=20');
   WK.onmessage = e => {
     const d = e.data; if (d.type === 'cv') { cvOk = d.ready; return }
     const p = pend.get(d.id); if (!p) return; pend.delete(d.id); d.err ? p.rej(new Error(d.err)) : p.res(d);
@@ -303,20 +365,20 @@ function aspect(q, u0, v0, maxDim) {
   const nn = n => { const x = (n[0] - u0 * n[2]) / f, y = (n[1] - v0 * n[2]) / f; return x * x + y * y + n[2] * n[2] };
   const r = Math.sqrt(nn(n2) / nn(n3)); return isFinite(r) && r > 0 ? r : null;
 }
-function outSize(q, iw, ih, limit) {
+function outSize(q, iw, ih, limit, snap = true) {
   const [tl, tr, br, bl] = q, wT = dist(tl, tr), wB = dist(bl, br), hL = dist(tl, bl), hR = dist(tr, br);
   const simple = (wT + wB) / (hL + hR);
   let r = aspect(q, iw / 2, ih / 2, Math.max(iw, ih));
   if (!r || Math.abs(r / simple - 1) > .35) r = simple;
   const rr = r < 1 ? 1 / r : r;
-  if (Math.abs(rr - Math.SQRT2) / Math.SQRT2 < .15) r = r < 1 ? Math.SQRT1_2 : Math.SQRT2;
+  if (snap && Math.abs(rr - Math.SQRT2) / Math.SQRT2 < .15) r = r < 1 ? Math.SQRT1_2 : Math.SQRT2;
   let H = Math.max(hL, hR), W = H * r;
   if (W < Math.max(wT, wB)) { W = Math.max(wT, wB); H = W / r }
   const s = Math.min(1, limit / Math.max(W, H));
   return [Math.max(2, Math.round(W * s)), Math.max(2, Math.round(H * s))];
 }
-function warp(src, quad, limit = MAX) {
-  const [W, H] = outSize(quad, src.width, src.height, limit);
+function warp(src, quad, limit = MAX, snap = true) {
+  const [W, H] = outSize(quad, src.width, src.height, limit, snap);
   const M = homog([[0, 0], [W, 0], [W, H], [0, H]], quad);
   const sw = src.width, sh = src.height, sd = ctx(src).getImageData(0, 0, sw, sh).data;
   const out = new ImageData(W, H), od = out.data, mx = sw - 1.001, my = sh - 1.001;
@@ -383,36 +445,44 @@ function scaleTo(c, side) {
 function setPage(p, r) {
   p.quad = r.quad; if (r.rot != null) p.rot = r.rot; p.out = r.out; if (r.orig) p.orig = r.orig; p.found = r.found;
   if (p.thumb) URL.revokeObjectURL(p.thumb);
-  p.thumb = URL.createObjectURL(r.thumb); p.w = r.w; p.h = r.h;
+  p.thumbBlob = r.thumb; p.thumb = URL.createObjectURL(r.thumb); p.w = r.w; p.h = r.h; p.dirty = true;
 }
-/* xử lý lại một trang (đổi bộ lọc, xoay, căn lại mép) – chạy nền nếu được */
+/* xử lý lại một trang (đổi bộ lọc, xoay, căn lại mép, khổ giấy) – chạy nền nếu được */
 async function finishPage(p, src, warped) {
   if (WK) {
     const bmp = await createImageBitmap(src);
-    setPage(p, await wcall('process', { bmp, quad: p.quad, filter: p.filter, rot: p.rot, maxSide: MAX }, [bmp]));
+    setPage(p, await wcall('process', { bmp, quad: p.quad, filter: p.filter, rot: p.rot, paper: p.paper, maxSide: MAX }, [bmp]));
     return;
   }
-  const out = rotate(applyFilter(warped || warp(src, p.quad), p.filter), p.rot);
+  const out = rotate(applyFilter(warped || warp(src, p.quad, MAX, p.paper !== 'free'), p.filter), p.rot);
   p.out = await toBlob(out, .92);
   const th = await toBlob(scaleTo(out, 420), .8);
   if (p.thumb) URL.revokeObjectURL(p.thumb);
-  p.thumb = URL.createObjectURL(th); p.w = out.width; p.h = out.height;
+  p.thumbBlob = th; p.thumb = URL.createObjectURL(th); p.w = out.width; p.h = out.height; p.dirty = true;
 }
 function bmpToCanvas(b) { const c = mk(b.width, b.height); c.getContext('2d').drawImage(b, 0, 0); if (b.close) b.close(); return scaleTo(c, MAX) }
 /* thêm trang mới: trang hiện ngay, việc tìm mép + nắn + lọc chạy nền */
-function addPage(source, hint) {
-  const p = { id: ++uid, orig: null, quad: null, rot: 0, filter: S.filter, thumb: null };
+/* sách 2 trang: trang thứ hai được chèn ngay sau trang đầu, dùng chung ảnh gốc */
+function setHalves(p, r) {
+  setPage(p, Object.assign({}, r.halves[0], { orig: r.orig, found: r.found }));
+  const p2 = { id: ++uid, orig: r.orig, quad: null, rot: 0, filter: p.filter, paper: p.paper, thumb: null, ready: Promise.resolve() };
+  setPage(p2, Object.assign({}, r.halves[1], { orig: r.orig, found: r.found }));
+  const i = S.pages.indexOf(p); S.pages.splice(i < 0 ? S.pages.length : i + 1, 0, p2);
+}
+function addPage(source, hint, split) {
+  const p = { id: ++uid, orig: null, quad: null, rot: 0, filter: S.filter, paper: S.paper, thumb: null };
   S.pages.push(p); S.pdf = null;
   p.ready = (async () => {
     if (WK) {
       const bmp = source instanceof ImageBitmap ? source : await createImageBitmap(source);
-      setPage(p, await wcall('process', { bmp, quad: null, hint: hint || null, filter: p.filter, rot: 0, autoRot: true, maxSide: MAX, makeOrig: true }, [bmp]));
+      const r = await wcall('process', { bmp, quad: null, hint: hint || null, filter: p.filter, paper: p.paper, rot: 0, autoRot: true, split: !!split, maxSide: MAX, makeOrig: true }, [bmp]);
+      if (r.split) setHalves(p, r); else setPage(p, r);
     } else {
       const src = source instanceof ImageBitmap ? bmpToCanvas(source) : scaleTo(source, MAX);
       p.orig = await toBlob(src, .92); p.quad = detect(src); await finishPage(p, src);
     }
   })().catch(() => { const i = S.pages.indexOf(p); if (i >= 0) S.pages.splice(i, 1); toast('Có 1 ảnh bị lỗi, đã bỏ qua') })
-    .finally(() => { if (C.on) camCount(); else render() });
+    .finally(() => { persist(); if (C.on) camCount(); else render() });
   return p;
 }
 async function addFiles(fs) {
@@ -427,6 +497,7 @@ async function addFiles(fs) {
 
 /* ---------- giao diện chính ---------- */
 const FN = Object.fromEntries(FILTERS);
+const PAPERS = [['a4', 'Tự khớp A4'], ['free', 'Giữ nguyên khổ']];
 function render() {
   const n = S.pages.length;
   $('#cnt').textContent = n ? `${n} trang` : 'Chưa có trang nào';
@@ -442,12 +513,13 @@ function render() {
       <p>Bấm <b>Chụp trang</b> để chụp từng trang, hoặc <b>Ảnh có sẵn</b> để chọn ảnh trong máy. App tự cắt mép và làm rõ chữ.</p></div>`;
     return;
   }
-  $('#main').innerHTML = `<div class="allf"><span>Bộ lọc cả tập:</span>${FILTERS.map(([k, t]) => `<button data-all="${k}" aria-pressed="${S.pages.every(p => p.filter === k)}">${t}</button>`).join('')}</div><div class="grid">${S.pages.map((p, i) => `<div class="pg">
+  $('#main').innerHTML = `<div class="allf"><span>Bộ lọc cả tập:</span>${FILTERS.map(([k, t]) => `<button data-all="${k}" aria-pressed="${S.pages.every(p => p.filter === k)}">${t}</button>`).join('')}</div>
+    <div class="allf"><span>Khổ giấy:</span>${PAPERS.map(([k, t]) => `<button data-paper="${k}" aria-pressed="${S.pages.every(p => (p.paper || 'a4') === k)}">${t}</button>`).join('')}</div><div class="grid">${S.pages.map((p, i) => `<div class="pg">
     <div class="im"><span class="no">${i + 1}</span>${p.thumb ? `<img src="${p.thumb}" alt="Trang ${i + 1}">` : '<span class="pend"><i class="spin"></i>Đang căn trang…</span>'}</div>
     <div class="ac"><button data-a="l" data-i="${i}" aria-label="Chuyển trang ${i + 1} lên trước" ${i ? '' : 'disabled'}>‹</button><button data-a="e" data-i="${i}" ${p.thumb ? '' : 'disabled'}>Sửa</button><button data-a="d" data-i="${i}">Xóa</button><button data-a="r" data-i="${i}" aria-label="Chuyển trang ${i + 1} ra sau" ${i < n - 1 ? '' : 'disabled'}>›</button></div>
   </div>`).join('')}</div><p class="hint">Bấm ‹ › để đổi thứ tự trang, <b>Sửa</b> để căn lại mép, đổi bộ lọc hoặc xoay trang.</p>`;
 }
-function invalidate() { S.pdf = null; $('#exDone').hidden = true; render() }
+function invalidate() { S.pdf = null; $('#exDone').hidden = true; render(); persist() }
 
 let toastTimer, undoFn;
 function toast(t, undo) {
@@ -471,11 +543,23 @@ $('#main').addEventListener('click', async e => {
     }
     busy(); invalidate(); return;
   }
+  const pb = e.target.closest('button[data-paper]');
+  if (pb) {
+    const f = pb.dataset.paper; S.paper = f; try { localStorage.setItem('scanPaper', f) } catch (er) {}
+    busy('Đang chờ các trang xử lý xong…'); await Promise.all(S.pages.map(p => p.ready));
+    const n = S.pages.length;
+    for (let i = 0; i < n; i++) {
+      const p = S.pages[i]; if ((p.paper || 'a4') === f) continue;
+      busy(`Đang đổi khổ giấy… trang ${i + 1}/${n}`); await tick();
+      p.paper = f; await finishPage(p, await blobToCanvas(p.orig));
+    }
+    busy(); invalidate(); toast(f === 'free' ? 'Trang giữ đúng tỉ lệ thật của giấy' : 'Trang gần khổ A4 được nắn về đúng A4'); return;
+  }
   const b = e.target.closest('button[data-a]'); if (!b) return;
   const i = +b.dataset.i, P = S.pages;
   if (b.dataset.a === 'l' && i > 0) { [P[i - 1], P[i]] = [P[i], P[i - 1]]; invalidate() }
   if (b.dataset.a === 'r' && i < P.length - 1) { [P[i + 1], P[i]] = [P[i], P[i + 1]]; invalidate() }
-  if (b.dataset.a === 'd') { const [p] = P.splice(i, 1); invalidate(); toast(`Đã xóa trang ${i + 1}`, () => { P.splice(i, 0, p); invalidate() }) }
+  if (b.dataset.a === 'd') { const [p] = P.splice(i, 1); invalidate(); toast(`Đã xóa trang ${i + 1}`, () => { p.dirty = true; S.pages.splice(i, 0, p); invalidate() }) }
   if (b.dataset.a === 'e') openEditor(P[i], null, false);
 });
 
@@ -499,6 +583,7 @@ async function openCam() {
   C.vid.srcObject = C.stream; $('#cam').hidden = false; document.body.style.overflow = 'hidden';
   try { await C.vid.play() } catch (e) {}
   try { $('#cAuto').checked = localStorage.getItem('scanAuto') === '1' } catch (e) {}
+  $('#cBook').checked = S.book;
   C.on = true; C.quad = null; C.stable = 0; C.armed = true; camCount(); requestAnimationFrame(camLoop);
 }
 function closeCam() {
@@ -560,8 +645,8 @@ async function shoot() {
   try {
     let src;
     try { src = await createImageBitmap(C.vid) } catch (e) { src = mk(C.vid.videoWidth, C.vid.videoHeight); src.getContext('2d').drawImage(C.vid, 0, 0) }
-    addPage(src, C.quad && C.quad.map(p => p.slice())); camCount();
-    C.shotAt = performance.now(); $('#cHint').textContent = `Đã chụp trang ${S.pages.length} – đang tự căn trang`;
+    addPage(src, C.quad && C.quad.map(p => p.slice()), S.book); camCount();
+    C.shotAt = performance.now(); $('#cHint').textContent = S.book ? 'Đã chụp – đang tách 2 trang sách' : `Đã chụp trang ${S.pages.length} – đang tự căn trang`;
   } catch (e) { toast('Chụp bị lỗi, thử lại') }
   C.stable = 0; setTimeout(() => { C.busy = false }, 350);
 }
@@ -569,6 +654,7 @@ $('#cShot').onclick = () => shoot();
 $('#cDone').onclick = () => { closeCam(); if (S.pages.length) toast(`Đã có ${S.pages.length} trang. Kiểm tra lại rồi bấm “Tạo PDF”.`) };
 $('#cThumb').onclick = () => closeCam();
 $('#cClose').onclick = () => closeCam();
+$('#cBook').onchange = e => { S.book = e.target.checked; try { localStorage.setItem('scanBook', S.book ? '1' : '0') } catch (er) {} toast(S.book ? 'Chụp cả 2 trang sách mở, app tự tách thành 2 trang' : 'Chụp từng trang một') };
 $('#cAuto').onchange = e => { try { localStorage.setItem('scanAuto', e.target.checked ? '1' : '0') } catch (er) {} C.armed = true };
 $('#cTorch').onclick = async () => { try { C.torch = !C.torch; await C.track.applyConstraints({ advanced: [{ torch: C.torch }] }) } catch (e) {} };
 document.addEventListener('visibilitychange', () => { if (document.hidden && C.on) closeCam() });
@@ -625,7 +711,7 @@ $('#eAuto').onclick = async () => { const ed = S.edit; busy('Đang tìm mép gi�
 $('#eFull').onclick = () => { const ed = S.edit; ed.quad = fullQuad(ed.src); ed.warped = null; drawQuad() };
 async function preview() {
   const ed = S.edit;
-  if (!ed.warped) { busy('Đang nắn thẳng trang…'); await tick(); ed.warped = warp(ed.src, ed.quad); busy() }
+  if (!ed.warped) { busy('Đang nắn thẳng trang…'); await tick(); ed.warped = warp(ed.src, ed.quad, MAX, ed.p.paper !== 'free'); busy() }
   const st = $('#stage'), dpr = window.devicePixelRatio || 1;
   const side = Math.max(st.clientWidth, st.clientHeight) * dpr;
   const c = rotate(applyFilter(scaleTo(ed.warped, side), ed.filter), ed.rot), b = fitBox(c.width, c.height);
@@ -637,6 +723,18 @@ $('#chips').onclick = e => { const b = e.target.closest('button[data-f]'); if (!
 $('#eRotL').onclick = () => { S.edit.rot = (S.edit.rot + 3) % 4; preview() };
 $('#eRotR').onclick = () => { S.edit.rot = (S.edit.rot + 1) % 4; preview() };
 $('#eBack').onclick = () => stage(1);
+/* tách trang đang sửa (ảnh chụp cả 2 trang sách) thành 2 trang */
+$('#eSplit').onclick = async () => {
+  const ed = S.edit, p = ed.p; if (!WK) { toast('Máy này chưa tách trang được'); return }
+  busy('Đang tách đôi trang sách…');
+  try {
+    const bmp = await createImageBitmap(ed.src);
+    const r = await wcall('process', { bmp, quad: ed.quad, filter: ed.filter, paper: p.paper, rot: 0, autoRot: true, split: true, maxSide: MAX }, [bmp]);
+    r.orig = p.orig; p.filter = ed.filter;
+    if (ed.isNew) S.pages.push(p);
+    setHalves(p, r); busy(); closeEditor(); invalidate(); toast('Đã tách thành 2 trang');
+  } catch (e) { busy(); toast('Tách trang bị lỗi, thử lại') }
+};
 function closeEditor() { $('#ed').hidden = true; document.body.style.overflow = ''; S.edit = null }
 $('#eCancel').onclick = () => { if (S.edit.stage === 2) { stage(1); return } closeEditor() };
 $('#eNext').onclick = async () => {
@@ -657,82 +755,186 @@ const kb = b => b < 1048576 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b 
 function buildPDF(imgs) {
   const enc = new TextEncoder(), parts = [], off = []; let len = 0;
   const put = x => { const b = typeof x === 'string' ? enc.encode(x) : x; parts.push(b); len += b.length };
-  const N = 3 + imgs.length * 3, f = v => +v.toFixed(2);
+  const ocr = imgs.some(im => im.words && im.words.length), F = 3 + imgs.length * 3, N = F + (ocr ? 4 : 0), f = v => +v.toFixed(2);
   put('%PDF-1.4\n%âãÏÓ\n');
   off[1] = len; put('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
   off[2] = len; put(`2 0 obj\n<< /Type /Pages /Kids [${imgs.map((_, i) => `${3 + i * 3} 0 R`).join(' ')}] /Count ${imgs.length} >>\nendobj\n`);
   imgs.forEach((im, i) => {
     const po = 3 + i * 3, co = po + 1, io = po + 2, land = im.w > im.h;
-    const PW = land ? 841.89 : 595.28, PH = land ? 595.28 : 841.89, s = Math.min(PW / im.w, PH / im.h), dw = im.w * s, dh = im.h * s;
-    const cs = `q ${f(dw)} 0 0 ${f(dh)} ${f((PW - dw) / 2)} ${f((PH - dh) / 2)} cm /Im0 Do Q`;
-    off[po] = len; put(`${po} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PW} ${PH}] /Resources << /XObject << /Im0 ${io} 0 R >> >> /Contents ${co} 0 R >>\nendobj\n`);
+    /* khổ A4, hoặc "giữ nguyên khổ": trang PDF theo đúng tỉ lệ ảnh, cạnh ngắn bằng cạnh ngắn A4 */
+    let PW = land ? 841.89 : 595.28, PH = land ? 595.28 : 841.89;
+    if (im.free) { const k = 595.28 / Math.min(im.w, im.h); PW = f(im.w * k); PH = f(im.h * k) }
+    const s = Math.min(PW / im.w, PH / im.h), dw = im.w * s, dh = im.h * s, ox = (PW - dw) / 2, oy = (PH - dh) / 2;
+    let cs = `q ${f(dw)} 0 0 ${f(dh)} ${f(ox)} ${f(oy)} cm /Im0 Do Q`;
+    /* lớp chữ ẩn (nhận dạng chữ): không hiện ra nhưng tìm và chép được */
+    if (im.words && im.words.length) {
+      const L = ['BT 3 Tr'];
+      for (const w of im.words) {
+        const ch = [...(w.t + ' ')].filter(c => c.codePointAt(0) < 0x10000); if (ch.length < 2) continue;
+        const fs = Math.max(1, (w.y1 - w.y0) * s), tz = Math.max(1, 100 * (w.x1 - w.x0) * s / ((ch.length - 1) * .5 * fs));
+        L.push(`/F1 ${f(fs)} Tf ${f(tz)} Tz 1 0 0 1 ${f(ox + w.x0 * s)} ${f(oy + (im.h - w.y1) * s)} Tm <${ch.map(c => c.codePointAt(0).toString(16).padStart(4, '0')).join('')}> Tj`);
+      }
+      L.push('ET'); cs += '\n' + L.join('\n');
+    }
+    off[po] = len; put(`${po} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PW} ${PH}] /Resources << /XObject << /Im0 ${io} 0 R >>${ocr ? ` /Font << /F1 ${F} 0 R >>` : ''} >> /Contents ${co} 0 R >>\nendobj\n`);
     off[co] = len; put(`${co} 0 obj\n<< /Length ${cs.length} >>\nstream\n${cs}\nendstream\nendobj\n`);
     off[io] = len; put(`${io} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${im.w} /Height ${im.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${im.bytes.length} >>\nstream\n`);
     put(im.bytes); put('\nendstream\nendobj\n');
   });
+  if (ocr) {
+    /* phông "không nét chữ": mã ký tự = mã Unicode, kèm bảng ToUnicode để chép/tìm tiếng Việt */
+    off[F] = len; put(`${F} 0 obj\n<< /Type /Font /Subtype /Type0 /BaseFont /GlyphLessFont /Encoding /Identity-H /DescendantFonts [${F + 1} 0 R] /ToUnicode ${F + 3} 0 R >>\nendobj\n`);
+    off[F + 1] = len; put(`${F + 1} 0 obj\n<< /Type /Font /Subtype /CIDFontType2 /BaseFont /GlyphLessFont /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor ${F + 2} 0 R /DW 500 /CIDToGIDMap /Identity >>\nendobj\n`);
+    off[F + 2] = len; put(`${F + 2} 0 obj\n<< /Type /FontDescriptor /FontName /GlyphLessFont /Flags 5 /FontBBox [0 0 500 1000] /ItalicAngle 0 /Ascent 1000 /Descent 0 /CapHeight 1000 /StemV 80 >>\nendobj\n`);
+    const rg = []; for (let hi = 0; hi < 256; hi++) { if (hi >= 0xd8 && hi <= 0xdf) continue; const h = hi.toString(16).padStart(2, '0'); rg.push(`<${h}00> <${h}ff> <${h}00>`) }
+    let cm = '/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n1 begincodespacerange\n<0000> <ffff>\nendcodespacerange\n';
+    for (let i = 0; i < rg.length; i += 100) { const c = rg.slice(i, i + 100); cm += `${c.length} beginbfrange\n${c.join('\n')}\nendbfrange\n` }
+    cm += 'endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend';
+    off[F + 3] = len; put(`${F + 3} 0 obj\n<< /Length ${cm.length} >>\nstream\n${cm}\nendstream\nendobj\n`);
+  }
   const xo = len;
   put(`xref\n0 ${N}\n0000000000 65535 f \n${off.slice(1).map(o => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size ${N} /Root 1 0 R >>\nstartxref\n${xo}\n%%EOF\n`);
   return new Blob(parts, { type: 'application/pdf' });
 }
-async function makePDF(level, onStep) {
+async function makePDF(level, onStep, onOcr) {
   await Promise.all(S.pages.map(p => p.ready));          // chờ trang nào còn đang căn
   const Q = QUAL[level]; let done = 0;
   const imgs = await Promise.all(S.pages.map(async p => {
     let r;
     if (WK) { const x = await wcall('encode', { blob: p.out, side: Q.side, q: Q.q }); r = { bytes: new Uint8Array(x.bytes), w: x.w, h: x.h } }
     else { const c = scaleTo(await blobToCanvas(p.out), Q.side), b = await toBlob(c, Q.q); r = { bytes: new Uint8Array(await b.arrayBuffer()), w: c.width, h: c.height } }
+    r.free = p.paper === 'free';
     if (onStep) onStep(++done); return r;
   }));
+  if (onOcr) for (let i = 0; i < S.pages.length; i++) {
+    const p = S.pages[i]; onOcr(i + 1, 0);
+    imgs[i].words = await ocrPage(p.out, imgs[i].w / p.w, v => onOcr(i + 1, v));
+  }
   return buildPDF(imgs);
+}
+/* ---------- nhận dạng chữ (Tesseract, tiếng Việt) – chỉ tải khi bật ---------- */
+let TS = null, tsProg = null;
+const loadScript = u => new Promise((res, rej) => { const s = document.createElement('script'); s.src = u; s.onload = res; s.onerror = () => rej(new Error('script')); document.head.appendChild(s) });
+async function ocrPage(blob, k, prog) {
+  tsProg = prog;
+  if (!TS) TS = (async () => {
+    if (!window.Tesseract) await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
+    return Tesseract.createWorker('vie', 1, { logger: m => { if (tsProg && m.status === 'recognizing text') tsProg(m.progress) } });
+  })().catch(e => { TS = null; throw e });
+  const w = await TS, { data } = await w.recognize(blob);
+  return (data.words || []).filter(x => x.confidence > 20 && x.text.trim()).map(x => ({ t: x.text.trim().normalize('NFC'), x0: x.bbox.x0 * k, y0: x.bbox.y0 * k, x1: x.bbox.x1 * k, y1: x.bbox.y1 * k }));
 }
 const qVal = () => document.querySelector('input[name=q]:checked').value;
 function canShareFiles() { try { return !!(navigator.canShare && navigator.canShare({ files: [new File([new Blob(['x'])], 'a.pdf', { type: 'application/pdf' })] })) } catch (e) { return false } }
+/* ---------- tên file ---------- */
+const cleanName = s => (s || '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/\.pdf$/i, '').slice(0, 80);
+const fileName = () => (cleanName($('#exFn').value) || $('#exFn').placeholder) + '.pdf';
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+function recentNames() { try { return JSON.parse(localStorage.getItem('scanNames') || '[]') } catch (e) { return [] } }
+function rememberName(n) {
+  if (!n) return; const a = [n, ...recentNames().filter(x => x !== n)].slice(0, 8);
+  try { localStorage.setItem('scanNames', JSON.stringify(a)) } catch (e) {}
+}
+function fillNames() { $('#fnList').innerHTML = recentNames().map(n => `<option value="${esc(n)}">`).join('') }
+
 $('#bPdf').onclick = () => {
-  $('#ex').hidden = false; $('#exInfo').textContent = `${S.pages.length} trang · khổ A4`;
+  $('#ex').hidden = false;
+  $('#exInfo').textContent = `${S.pages.length} trang · ${S.pages.every(p => p.paper === 'free') ? 'giữ nguyên khổ giấy' : 'khổ A4'}`;
+  if (!S.pdf) { $('#exFn').placeholder = stamp(); fillNames() }
   $('#exDone').hidden = !S.pdf;
 };
 $('#qs').onchange = () => { S.pdf = null; $('#exDone').hidden = true; try { localStorage.setItem('scanQ', qVal()) } catch (e) {} };
+$('#exOcr').onchange = e => { S.pdf = null; $('#exDone').hidden = true; try { localStorage.setItem('scanOcr', e.target.checked ? '1' : '0') } catch (er) {} };
+/* đổi tên sau khi đã tạo: cập nhật luôn file trong danh sách */
+let renT = null;
+$('#exFn').oninput = () => {
+  if (!S.pdf) return; S.pdf.name = fileName(); $('#exName').textContent = S.pdf.name;
+  clearTimeout(renT); renT = setTimeout(async () => { try { const r = await DB.get('files', S.pdf.id); if (r) { r.name = S.pdf.name; await DB.put('files', r) } } catch (e) {} }, 400);
+};
+$('#exFn').onchange = () => rememberName(cleanName($('#exFn').value));
 $('#exClose').onclick = () => { $('#ex').hidden = true };
 $('#ex').onclick = e => { if (e.target.id === 'ex') $('#ex').hidden = true };
 $('#exGo').onclick = async () => {
-  const n = S.pages.length, t0 = performance.now(); busy('Đang tạo PDF…'); await tick();
+  const n = S.pages.length, t0 = performance.now(), ocr = $('#exOcr').checked; busy('Đang tạo PDF…'); await tick();
   try {
-    const blob = await makePDF(qVal(), i => { $('#busyT').textContent = `Đang tạo PDF… ${i}/${n} trang` });
-    S.pdf = { blob, name: stamp() + '.pdf' };
-    $('#exName').textContent = S.pdf.name; $('#exSize').textContent = `${S.pages.length} trang · ${kb(blob.size)} · tạo trong ${((performance.now() - t0) / 1000).toFixed(1)} giây`;
+    const blob = await makePDF(qVal(), i => { $('#busyT').textContent = `Đang tạo PDF… ${i}/${n} trang` },
+      ocr ? (i, v) => { $('#busyT').textContent = v ? `Đang nhận dạng chữ trang ${i}/${n}… ${Math.round(v * 100)}%` : `Đang nhận dạng chữ trang ${i}/${n}… (lần đầu tải bộ chữ tiếng Việt)` } : null);
+    rememberName(cleanName($('#exFn').value));
+    S.pdf = { blob, name: fileName(), id: Date.now() };
+    try { await DB.put('files', { id: S.pdf.id, name: S.pdf.name, blob, pages: n, size: blob.size, date: S.pdf.id, ocr }) } catch (e) {}
+    $('#exName').textContent = S.pdf.name;
+    $('#exSize').textContent = `${n} trang · ${kb(blob.size)}${ocr ? ' · có lớp chữ' : ''} · tạo trong ${((performance.now() - t0) / 1000).toFixed(1)} giây · đã lưu vào “File PDF đã tạo”`;
     const share = canShareFiles();
     $('#exShare').hidden = !share;
     $('#exNote').textContent = share ? 'Bấm “Gửi qua Zalo, Viber…” rồi chọn Zalo hoặc Viber trong danh sách hiện ra.'
       : 'Máy này chưa cho gửi thẳng từ đây. Bấm “Lưu vào điện thoại”, rồi mở app Zalo/Viber, chọn đính kèm file và lấy file trong thư mục Download (Tải về).';
     $('#exDone').hidden = false;
-  } catch (e) { toast('Tạo PDF bị lỗi, hãy thử chất lượng Nhẹ hơn') }
+  } catch (e) { toast(ocr ? 'Nhận dạng chữ bị lỗi (lần đầu cần mạng). Bỏ chọn “Nhận dạng chữ” rồi tạo lại.' : 'Tạo PDF bị lỗi, hãy thử chất lượng Nhẹ hơn') }
   busy();
 };
-$('#exShare').onclick = async () => {
-  if (!S.pdf) return;
-  const file = new File([S.pdf.blob], S.pdf.name, { type: 'application/pdf', lastModified: Date.now() });
+async function sharePdf(blob, name, noteEl) {
+  const file = new File([blob], name, { type: 'application/pdf', lastModified: Date.now() });
   /* chỉ gửi file, không kèm chữ: Zalo/Viber hay lấy phần chữ mà bỏ mất file */
   try { await navigator.share({ files: [file] }) }
   catch (e) {
     if (e && e.name === 'AbortError') return;
-    $('#exNote').textContent = `Không mở được bảng chia sẻ (${e && e.name || 'lỗi'}). Bấm “Lưu vào điện thoại”, rồi trong Zalo/Viber bấm đính kèm file và chọn file trong thư mục Download (Tải về).`;
+    const t = `Không mở được bảng chia sẻ (${e && e.name || 'lỗi'}). Bấm “Lưu”, rồi trong Zalo/Viber bấm đính kèm file và chọn file trong thư mục Download (Tải về).`;
+    if (noteEl) noteEl.textContent = t; else toast(t);
   }
-};
-$('#exSave').onclick = async () => {
-  if (!S.pdf) return;
+}
+async function savePdf(blob, name) {
   if (dl) {
-    try { await dl.save({ filename: S.pdf.name, data: S.pdf.blob }); toast('Đã lưu ' + S.pdf.name); return }
+    try { await dl.save({ filename: name, data: blob }); toast('Đã lưu ' + name); return }
     catch (e) { if (e && e.code === 'declined') return; if (e && e.code === 'rate_limited') { toast('Đợi một chút rồi bấm lại'); return } }
   }
-  const u = URL.createObjectURL(S.pdf.blob), a = document.createElement('a');
-  a.href = u; a.download = S.pdf.name; document.body.appendChild(a); a.click(); a.remove();
+  const u = URL.createObjectURL(blob), a = document.createElement('a');
+  a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(u), 60000);
   toast('Đã lưu vào thư mục Download (Tải về)');
-};
+}
+$('#exShare').onclick = () => { if (S.pdf) sharePdf(S.pdf.blob, S.pdf.name, $('#exNote')) };
+$('#exSave').onclick = () => { if (S.pdf) savePdf(S.pdf.blob, S.pdf.name) };
 $('#exNew').onclick = () => {
-  const old = S.pages.slice(); S.pages = []; $('#ex').hidden = true; invalidate();
-  toast('Đã xóa các trang', () => { S.pages = old; invalidate() });
+  const old = S.pages.slice(); S.pages = []; $('#ex').hidden = true; $('#exFn').value = ''; invalidate();
+  toast('Đã xóa các trang (file PDF vẫn còn trong “File PDF đã tạo”)', () => { old.forEach(p => { p.dirty = true }); S.pages = old; invalidate() });
 };
+
+/* ---------- danh sách file PDF đã tạo ---------- */
+let HL = [];
+const when = t => { const d = new Date(t), z = n => String(n).padStart(2, '0'); return `${z(d.getHours())}:${z(d.getMinutes())} ${z(d.getDate())}/${z(d.getMonth() + 1)}/${d.getFullYear()}` };
+async function renderHist() {
+  try { HL = await DB.all('files') } catch (e) { HL = [] }
+  HL.sort((a, b) => b.date - a.date);
+  const tot = HL.reduce((s, f) => s + f.size, 0), share = canShareFiles();
+  $('#hsInfo').textContent = HL.length ? `${HL.length} file · ${kb(tot)} trong máy` : 'Chưa có file PDF nào. File bạn tạo sẽ tự hiện ở đây.';
+  $('#hsList').innerHTML = HL.map((f, i) => `<div class="hf"><p class="fname">${esc(f.name)}</p><p class="mut">${f.pages} trang · ${kb(f.size)}${f.ocr ? ' · có lớp chữ' : ''} · ${when(f.date)}</p>
+    <div class="hfa">${share ? `<button data-h="s" data-i="${i}" class="acc">Gửi</button>` : ''}<button data-h="v" data-i="${i}" class="pri">Lưu</button><button data-h="r" data-i="${i}">Đổi tên</button><button data-h="d" data-i="${i}">Xóa</button></div></div>`).join('');
+}
+$('#bHist').onclick = () => { $('#hs').hidden = false; renderHist() };
+$('#hsClose').onclick = () => { $('#hs').hidden = true };
+$('#hs').onclick = e => { if (e.target.id === 'hs') $('#hs').hidden = true };
+$('#hsList').addEventListener('click', async e => {
+  const b = e.target.closest('button[data-h]'); if (!b) return; const f = HL[+b.dataset.i]; if (!f) return;
+  if (b.dataset.h === 's') sharePdf(f.blob, f.name);
+  if (b.dataset.h === 'v') savePdf(f.blob, f.name);
+  if (b.dataset.h === 'r') {
+    const n = cleanName(prompt('Tên mới cho file:', f.name.replace(/\.pdf$/i, ''))); if (!n) return;
+    f.name = n + '.pdf'; rememberName(n); try { await DB.put('files', f) } catch (er) {}
+    if (S.pdf && S.pdf.id === f.id) { S.pdf.name = f.name; $('#exName').textContent = f.name }
+    renderHist();
+  }
+  if (b.dataset.h === 'd') {
+    try { await DB.del('files', f.id) } catch (er) {} renderHist();
+    toast(`Đã xóa ${f.name}`, async () => { try { await DB.put('files', f) } catch (er) {} renderHist() });
+  }
+});
+
+/* ---------- chạy không cần mạng + cài ra màn hình chính ---------- */
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || /[?&]sw=1/.test(location.search))) navigator.serviceWorker.register('sw.js').catch(() => {});
+let instEv = null;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); instEv = e; $('#bInst').hidden = false });
+$('#bInst').onclick = async () => { if (!instEv) return; instEv.prompt(); try { await instEv.userChoice } catch (e) {} instEv = null; $('#bInst').hidden = true };
+addEventListener('appinstalled', () => { $('#bInst').hidden = true; toast('Đã cài app Scan PDF ra màn hình chính') });
 
 /* mở trong Zalo/Viber/Facebook: các trình duyệt nhúng này chặn gửi và lưu file */
 {
@@ -742,8 +944,8 @@ $('#exNew').onclick = () => {
     $('#openChrome').href = `intent://${location.host}${location.pathname}#Intent;scheme=https;package=com.android.chrome;end`;
   }
 }
-render();
-window.__scan = { S, detect, detectBest, cvReady: () => cvOk, hasWorker: () => !!WK, wcall, addPage, outSize, warp, applyFilter, makePDF, finishPage, render, invalidate, mk, C };
+render(); restore();
+window.__scan = { S, detect, detectBest, cvReady: () => cvOk, hasWorker: () => !!WK, wcall, addPage, outSize, warp, applyFilter, makePDF, finishPage, render, invalidate, mk, C, DB, buildPDF, persist, restore, ocrPage };
 }
 </script>
 </body>

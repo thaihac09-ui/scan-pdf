@@ -3,6 +3,7 @@
   "short_name": "Scan PDF",
   "description": "Chụp giấy tờ, cắt mép, làm rõ chữ và xuất PDF để lưu hoặc gửi Zalo, Viber.",
   "lang": "vi",
+  "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

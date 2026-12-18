@@ -265,13 +265,13 @@ function aspect(q, u0, v0, maxDim) {
   const nn = n => { const x = (n[0] - u0 * n[2]) / f, y = (n[1] - v0 * n[2]) / f; return x * x + y * y + n[2] * n[2] };
   const r = Math.sqrt(nn(n2) / nn(n3)); return isFinite(r) && r > 0 ? r : null;
 }
-function outSize(q, iw, ih, limit) {
+function outSize(q, iw, ih, limit, snap = true) {
   const [tl, tr, br, bl] = q, wT = dist(tl, tr), wB = dist(bl, br), hL = dist(tl, bl), hR = dist(tr, br);
   const simple = (wT + wB) / (hL + hR);
   let r = aspect(q, iw / 2, ih / 2, Math.max(iw, ih));
   if (!r || Math.abs(r / simple - 1) > .35) r = simple;
   const rr = r < 1 ? 1 / r : r;
-  if (Math.abs(rr - Math.SQRT2) / Math.SQRT2 < .15) r = r < 1 ? Math.SQRT1_2 : Math.SQRT2;   // khổ A4
+  if (snap && Math.abs(rr - Math.SQRT2) / Math.SQRT2 < .15) r = r < 1 ? Math.SQRT1_2 : Math.SQRT2;   // khổ A4
   let H = Math.max(hL, hR), W = H * r;
   if (W < Math.max(wT, wB)) { W = Math.max(wT, wB); H = W / r }
   /* trang ra dài 1754–2400 điểm (A4 ≈ 150–200 dpi), phóng tối đa 1,6 lần */
@@ -397,12 +397,30 @@ async function processPage(m) {
     if (!quad && hint) { quad = hint; found = true }
     if (!quad) quad = [[0, 0], [sw, 0], [sw, sh], [0, sh]];
   }
-  const [W, H] = outSize(quad, sw, sh, 2400);
+  const orig = m.makeOrig ? await oc.convertToBlob({ type: 'image/jpeg', quality: .88 }) : null;
+  /* sách mở đôi: tìm gáy sách rồi tách thành 2 trang, mỗi trang nắn riêng */
+  if (m.split) {
+    const t = gutter(img, quad), M = homog([[0, 0], [1, 0], [1, 1], [0, 1]], quad);
+    const P = (u, v) => { const z = M[6] * u + M[7] * v + 1; return [(M[0] * u + M[1] * v + M[2]) / z, (M[3] * u + M[4] * v + M[5]) / z] };
+    const top = P(t, 0), bot = P(t, 1);
+    const halves = [await renderPage(img, [quad[0], top, bot, quad[3]], found, m), await renderPage(img, [top, quad[1], quad[2], bot], found, m)];
+    return { data: { split: true, halves, found, orig, sw, sh } };
+  }
+  const r = await renderPage(img, quad, found, m);
+  return { data: Object.assign(r, { found, orig, sw, sh }) };
+}
+/* nắn + làm sạch + lọc + xoay một trang theo khung quad */
+async function renderPage(img, quad, found, m) {
+  const [W, H] = outSize(quad, img.width, img.height, 2400, m.paper !== 'free');
   const out = cv ? cvWarp(img, quad, W, H) : jsWarp(img, quad, W, H);
-  /* góc gấp / góc rách: phần nền bàn lọt vào góc trang được tô lại bằng màu giấy */
-  if (found) { try { fillCorners(out) } catch (e) {} }
+  if (found) {
+    /* góc gấp / góc rách: phần nền bàn lọt vào góc trang được tô lại bằng màu giấy */
+    try { fillCorners(out) } catch (e) {}
+    /* ngón tay giữ giấy ở mép trang, lỗ bấm/lỗ đục: tô lại bằng màu giấy */
+    if (m.clean !== false) { try { cleanPage(out) } catch (e) {} }
+  }
   /* lần đầu: tự xoay 180° nếu chữ đang lộn ngược */
-  let rot = m.rot;
+  let rot = m.rot || 0;
   if (m.autoRot) { try { if (upsideDown(out).flip) rot = 2 } catch (e) {} }
   filterImg(out, m.filter);
   let c = new OffscreenCanvas(W, H); c.getContext('2d').putImageData(out, 0, 0);
@@ -412,8 +430,67 @@ async function processPage(m) {
   const ts = Math.min(1, 420 / Math.max(c.width, c.height)), tc = new OffscreenCanvas(Math.round(c.width * ts), Math.round(c.height * ts)), tx = tc.getContext('2d');
   tx.imageSmoothingQuality = 'high'; tx.drawImage(c, 0, 0, tc.width, tc.height);
   const thumb = await tc.convertToBlob({ type: 'image/jpeg', quality: .8 });
-  const orig = m.makeOrig ? await oc.convertToBlob({ type: 'image/jpeg', quality: .88 }) : null;
-  return { data: { quad, found, rot: r, out: outBlob, thumb, orig, w: c.width, h: c.height, sw, sh } };
+  return { quad, rot: r, out: outBlob, thumb, w: c.width, h: c.height };
+}
+
+/* gáy sách: cột tối nhất (bóng gáy) ở khoảng giữa trang mở đôi; không rõ thì lấy chính giữa */
+function gutter(img, quad) {
+  const [W, H] = outSize(quad, img.width, img.height, 600, false), o = cv ? cvWarp(img, quad, W, H) : jsWarp(img, quad, W, H), d = o.data;
+  const col = new Float32Array(W), y0 = Math.round(H * .1), y1 = Math.round(H * .9);
+  for (let y = y0; y < y1; y++) for (let x = 0; x < W; x++) { const p = (y * W + x) * 4; col[x] += d[p] * .299 + d[p + 1] * .587 + d[p + 2] * .114 }
+  const sm = new Float32Array(W); for (let x = 2; x < W - 2; x++) sm[x] = (col[x - 2] + col[x - 1] + col[x] + col[x + 1] + col[x + 2]) / 5;
+  const a = Math.round(W * .38), b = Math.round(W * .62); let bx = -1, bv = 1e18;
+  for (let x = a; x <= b; x++) if (sm[x] < bv) { bv = sm[x]; bx = x }
+  const ref = [...sm.slice(a, b + 1)].sort((p, q) => p - q)[Math.round((b - a) * .6)];
+  return bx > 0 && bv < ref * .96 ? bx / W : .5;
+}
+
+/* Làm sạch trang: xoá ngón tay chạm mép trang và lỗ bấm/lỗ đục gần lề, tô bằng màu giấy */
+function cleanPage(id) {
+  const W = id.width, H = id.height, d = id.data, n = W * H, S = Math.min(W, H);
+  /* màu giấy: trung bình các điểm sáng nhất */
+  const ls = []; for (let i = 0; i < n; i += 7) { const p = i * 4; ls.push(d[p] * .299 + d[p + 1] * .587 + d[p + 2] * .114) }
+  ls.sort((a, b) => a - b); const th = ls[Math.floor(ls.length * .7)];
+  let pr = 0, pg = 0, pb = 0, pn = 0;
+  for (let i = 0; i < n; i += 7) { const p = i * 4; if (d[p] * .299 + d[p + 1] * .587 + d[p + 2] * .114 >= th) { pr += d[p]; pg += d[p + 1]; pb += d[p + 2]; pn++ } }
+  if (!pn) return; pr /= pn; pg /= pn; pb /= pn; const PL = pr * .299 + pg * .587 + pb * .114;
+  if (PL < 90) return;
+  const kr = PL / pr, kg = PL / pg, kb = PL / pb;
+  const lab = new Uint8Array(n), q = new Int32Array(n);
+  const paint = (len, rad) => {
+    const R = rad | 0;
+    for (let k = 0; k < len; k++) { const i = q[k], x = i % W, y = (i / W) | 0;
+      for (let yy = Math.max(0, y - R); yy <= Math.min(H - 1, y + R); yy++) for (let xx = Math.max(0, x - R); xx <= Math.min(W - 1, x + R); xx++) { const p = (yy * W + xx) * 4; d[p] = pr; d[p + 1] = pg; d[p + 2] = pb } }
+  };
+  /* 1) ngón tay: vùng màu da liền khối chạm mép trang */
+  const skin = i => { const p = i * 4, r = d[p] * kr, g = d[p + 1] * kg, b = d[p + 2] * kb, mx = r > g ? (r > b ? r : b) : (g > b ? g : b), mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+    return mx > 60 && r >= g && g >= b && r - g > 10 && g - b > 4 && (mx - mn) / mx > .16 && (mx - mn) / mx < .75 && r < PL * 1.02 };
+  const seeds = []; for (let x = 0; x < W; x++) seeds.push(x, (H - 1) * W + x); for (let y = 0; y < H; y++) seeds.push(y * W, y * W + W - 1);
+  for (const s0 of seeds) {
+    if (lab[s0] || !skin(s0)) continue; lab[s0] = 1; let h = 0, t = 0; q[t++] = s0; let x0 = W, x1 = 0, y0 = H, y1 = 0;
+    while (h < t) { const i = q[h++], x = i % W, y = (i / W) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      if (x > 0 && !lab[i - 1] && skin(i - 1)) { lab[i - 1] = 1; q[t++] = i - 1 } if (x < W - 1 && !lab[i + 1] && skin(i + 1)) { lab[i + 1] = 1; q[t++] = i + 1 }
+      if (y > 0 && !lab[i - W] && skin(i - W)) { lab[i - W] = 1; q[t++] = i - W } if (y < H - 1 && !lab[i + W] && skin(i + W)) { lab[i + W] = 1; q[t++] = i + W } }
+    const bw = x1 - x0 + 1, bh = y1 - y0 + 1, deep = Math.min(x1 + 1, W - x0, y1 + 1, H - y0);
+    if (t > n * .0012 && t / (bw * bh) > .35 && deep < S * .35) paint(t, S * .006 + 2);
+  }
+  /* 2) lỗ bấm / lỗ đục: chấm tròn tối, đặc, cỡ 4–12 mm, nằm trong dải lề */
+  const bx = Math.round(W * .13), by = Math.round(H * .1);
+  const inBand = (x, y) => x < bx || x >= W - bx || y < by || y >= H - by;
+  const dark = i => { const p = i * 4; return d[p] * .299 + d[p + 1] * .587 + d[p + 2] * .114 < PL * .62 };
+  const dmin = S * .017, dmax = S * .06;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const s0 = y * W + x; if (lab[s0] || !inBand(x, y) || !dark(s0)) continue;
+    lab[s0] = 2; let h = 0, t = 0; q[t++] = s0; let x0 = W, x1 = 0, y0 = H, y1 = 0, big = false;
+    while (h < t) { const i = q[h++], xx = i % W, yy = (i / W) | 0; if (xx < x0) x0 = xx; if (xx > x1) x1 = xx; if (yy < y0) y0 = yy; if (yy > y1) y1 = yy;
+      if (t > dmax * dmax * 2) { big = true }
+      const nb = [xx > 0 ? i - 1 : -1, xx < W - 1 ? i + 1 : -1, yy > 0 ? i - W : -1, yy < H - 1 ? i + W : -1];
+      for (const j of nb) if (j >= 0 && !lab[j] && dark(j)) { lab[j] = 2; if (t < n) q[t++] = j } }
+    if (big) continue;
+    const bw = x1 - x0 + 1, bh = y1 - y0 + 1, ar = bw / bh, fill = t / (bw * bh);
+    if (bw >= dmin && bw <= dmax && bh >= dmin && bh <= dmax && ar > .75 && ar < 1.33 && fill > .62 && fill < .9 &&
+        inBand(x0, y0) && inBand(x1, y1) && (x1 < bx || x0 >= W - bx || y1 < by || y0 >= H - by)) paint(t, S * .004 + 2);
+  }
 }
 
 /* Từ đa giác 5–10 đỉnh (góc bị gấp/cắt), giữ 4 cạnh dài nhất rồi lấy giao điểm cạnh kề làm góc */
