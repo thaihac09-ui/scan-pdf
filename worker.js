@@ -265,7 +265,7 @@ function aspect(q, u0, v0, maxDim) {
   const nn = n => { const x = (n[0] - u0 * n[2]) / f, y = (n[1] - v0 * n[2]) / f; return x * x + y * y + n[2] * n[2] };
   const r = Math.sqrt(nn(n2) / nn(n3)); return isFinite(r) && r > 0 ? r : null;
 }
-function outSize(q, iw, ih, limit, snap = true) {
+function outSize(q, iw, ih, limit, snap = true, minL = 1754) {
   const [tl, tr, br, bl] = q, wT = dist(tl, tr), wB = dist(bl, br), hL = dist(tl, bl), hR = dist(tr, br);
   const simple = (wT + wB) / (hL + hR);
   let r = aspect(q, iw / 2, ih / 2, Math.max(iw, ih));
@@ -275,7 +275,7 @@ function outSize(q, iw, ih, limit, snap = true) {
   let H = Math.max(hL, hR), W = H * r;
   if (W < Math.max(wT, wB)) { W = Math.max(wT, wB); H = W / r }
   /* trang ra dài 1754–2400 điểm (A4 ≈ 150–200 dpi), phóng tối đa 1,6 lần */
-  const L = Math.max(W, H), s = Math.min(limit / L, Math.max(1, Math.min(1.6, 1754 / L)));
+  const L = Math.max(W, H), s = Math.min(limit / L, Math.max(1, Math.min(1.6, minL / L)));
   return [Math.max(2, Math.round(W * s)), Math.max(2, Math.round(H * s))];
 }
 
@@ -411,7 +411,8 @@ async function processPage(m) {
 }
 /* nắn + làm sạch + lọc + xoay một trang theo khung quad */
 async function renderPage(img, quad, found, m) {
-  const [W, H] = outSize(quad, img.width, img.height, 2400, m.paper !== 'free');
+  /* A3: giữ nét hơn (cạnh dài 2480–3400 điểm) vì tờ giấy to gấp đôi A4 */
+  const a3 = m.paper === 'a3', [W, H] = outSize(quad, img.width, img.height, a3 ? 3400 : 2400, m.paper !== 'free', a3 ? 2480 : 1754);
   const out = cv ? cvWarp(img, quad, W, H) : jsWarp(img, quad, W, H);
   if (found) {
     /* góc gấp / góc rách: phần nền bàn lọt vào góc trang được tô lại bằng màu giấy */

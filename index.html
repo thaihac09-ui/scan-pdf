@@ -130,7 +130,7 @@ header .hbtn{margin-top:10px;justify-content:flex-start;align-items:center;flex-
 </style>
 </head>
 <body>
-<header><div><h1>Scan PDF <small id="ver" style="font-size:11px;font-weight:500;opacity:.6">bản 12</small></h1><span id="cnt">Chưa có trang nào</span></div>
+<header><div><h1>Scan PDF <small id="ver" style="font-size:11px;font-weight:500;opacity:.6">bản 13</small></h1><span id="cnt">Chưa có trang nào</span></div>
 <div class="hbtn"><button id="bHist" class="hb">File PDF đã tạo</button><button id="bInst" class="hb" hidden>Cài vào màn hình chính</button></div></header>
 <div class="warn" id="inapp" hidden><span>Bạn đang mở app bên trong Zalo/Viber/Facebook nên <b>không gửi hay lưu file PDF được</b>. Hãy mở bằng Chrome.</span><a id="openChrome" href="#">Mở bằng Chrome</a></div>
 <main id="main"></main>
@@ -199,7 +199,7 @@ header .hbtn{margin-top:10px;justify-content:flex-start;align-items:center;flex-
 const $ = s => document.querySelector(s);
 const MAX = 2400;
 /* Tự lấy bản mới nhất: trang web được lưu đệm, nên hỏi số phiên bản thật rồi tải lại nếu cũ */
-const APP_VER = 12;
+const APP_VER = 13;
 fetch('version.json?t=' + Date.now(), { cache: 'no-store' }).then(r => r.json()).then(j => {
   if (j && j.v > APP_VER && !sessionStorage.getItem('upd' + j.v)) { sessionStorage.setItem('upd' + j.v, '1'); location.replace(location.pathname + '?v=' + j.v) }
 }).catch(() => {});const FILTERS = [['color', 'Màu'], ['bw', 'Trắng đen'], ['gray', 'Xám'], ['orig', 'Ảnh gốc']];
@@ -308,7 +308,7 @@ function detect(c) {
 let WK = null, wid = 0, cvOk = false;
 const pend = new Map();
 try {
-  WK = new Worker('worker.js?v=20');
+  WK = new Worker('worker.js?v=21');
   WK.onmessage = e => {
     const d = e.data; if (d.type === 'cv') { cvOk = d.ready; return }
     const p = pend.get(d.id); if (!p) return; pend.delete(d.id); d.err ? p.rej(new Error(d.err)) : p.res(d);
@@ -497,7 +497,7 @@ async function addFiles(fs) {
 
 /* ---------- giao diện chính ---------- */
 const FN = Object.fromEntries(FILTERS);
-const PAPERS = [['a4', 'Tự khớp A4'], ['free', 'Giữ nguyên khổ']];
+const PAPERS = [['a4', 'A4'], ['a3', 'A3'], ['free', 'Giữ nguyên khổ']];
 function render() {
   const n = S.pages.length;
   $('#cnt').textContent = n ? `${n} trang` : 'Chưa có trang nào';
@@ -553,7 +553,7 @@ $('#main').addEventListener('click', async e => {
       busy(`Đang đổi khổ giấy… trang ${i + 1}/${n}`); await tick();
       p.paper = f; await finishPage(p, await blobToCanvas(p.orig));
     }
-    busy(); invalidate(); toast(f === 'free' ? 'Trang giữ đúng tỉ lệ thật của giấy' : 'Trang gần khổ A4 được nắn về đúng A4'); return;
+    busy(); invalidate(); toast(f === 'free' ? 'Trang giữ đúng tỉ lệ thật của giấy' : f === 'a3' ? 'Trang PDF khổ A3 (297 × 420 mm), ảnh nét hơn' : 'Trang PDF khổ A4 (210 × 297 mm)'); return;
   }
   const b = e.target.closest('button[data-a]'); if (!b) return;
   const i = +b.dataset.i, P = S.pages;
@@ -762,7 +762,8 @@ function buildPDF(imgs) {
   imgs.forEach((im, i) => {
     const po = 3 + i * 3, co = po + 1, io = po + 2, land = im.w > im.h;
     /* khổ A4, hoặc "giữ nguyên khổ": trang PDF theo đúng tỉ lệ ảnh, cạnh ngắn bằng cạnh ngắn A4 */
-    let PW = land ? 841.89 : 595.28, PH = land ? 595.28 : 841.89;
+    const A = im.paper === 'a3' ? [841.89, 1190.55] : [595.28, 841.89];
+    let PW = land ? A[1] : A[0], PH = land ? A[0] : A[1];
     if (im.free) { const k = 595.28 / Math.min(im.w, im.h); PW = f(im.w * k); PH = f(im.h * k) }
     const s = Math.min(PW / im.w, PH / im.h), dw = im.w * s, dh = im.h * s, ox = (PW - dw) / 2, oy = (PH - dh) / 2;
     let cs = `q ${f(dw)} 0 0 ${f(dh)} ${f(ox)} ${f(oy)} cm /Im0 Do Q`;
@@ -800,10 +801,10 @@ async function makePDF(level, onStep, onOcr) {
   await Promise.all(S.pages.map(p => p.ready));          // chờ trang nào còn đang căn
   const Q = QUAL[level]; let done = 0;
   const imgs = await Promise.all(S.pages.map(async p => {
-    let r;
-    if (WK) { const x = await wcall('encode', { blob: p.out, side: Q.side, q: Q.q }); r = { bytes: new Uint8Array(x.bytes), w: x.w, h: x.h } }
-    else { const c = scaleTo(await blobToCanvas(p.out), Q.side), b = await toBlob(c, Q.q); r = { bytes: new Uint8Array(await b.arrayBuffer()), w: c.width, h: c.height } }
-    r.free = p.paper === 'free';
+    let r; const side = Math.round(Q.side * (p.paper === 'a3' ? 1.41 : 1));   // A3 to gấp đôi: giữ cùng độ nét
+    if (WK) { const x = await wcall('encode', { blob: p.out, side, q: Q.q }); r = { bytes: new Uint8Array(x.bytes), w: x.w, h: x.h } }
+    else { const c = scaleTo(await blobToCanvas(p.out), side), b = await toBlob(c, Q.q); r = { bytes: new Uint8Array(await b.arrayBuffer()), w: c.width, h: c.height } }
+    r.free = p.paper === 'free'; r.paper = p.paper;
     if (onStep) onStep(++done); return r;
   }));
   if (onOcr) for (let i = 0; i < S.pages.length; i++) {
@@ -839,7 +840,8 @@ function fillNames() { $('#fnList').innerHTML = recentNames().map(n => `<option 
 
 $('#bPdf').onclick = () => {
   $('#ex').hidden = false;
-  $('#exInfo').textContent = `${S.pages.length} trang · ${S.pages.every(p => p.paper === 'free') ? 'giữ nguyên khổ giấy' : 'khổ A4'}`;
+  const ks = [...new Set(S.pages.map(p => ({ a3: 'khổ A3', free: 'giữ nguyên khổ giấy' })[p.paper] || 'khổ A4'))];
+  $('#exInfo').textContent = `${S.pages.length} trang · ${ks.join(' + ')}`;
   if (!S.pdf) { $('#exFn').placeholder = stamp(); fillNames() }
   $('#exDone').hidden = !S.pdf;
 };

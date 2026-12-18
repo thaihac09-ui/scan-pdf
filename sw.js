@@ -1,6 +1,6 @@
 /* sw.js – lưu app trong máy để mở nhanh và dùng được khi không có mạng */
-const V = 'scan-v12', LIB = 'scan-lib';
-const CORE = ['./', 'index.html', 'worker.js?v=20', 'manifest.json', 'icon-192.png', 'icon-512.png'];
+const V = 'scan-v13', LIB = 'scan-lib';
+const CORE = ['./', 'index.html', 'worker.js?v=21', 'manifest.json', 'icon-192.png', 'icon-512.png'];
 const CV = 'https://cdn.jsdelivr.net/npm/@techstark/opencv-js@4.10.0-release.1/dist/opencv.js';
 
 self.addEventListener('install', e => {
