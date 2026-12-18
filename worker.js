@@ -345,9 +345,21 @@ function filterImg(id, mode) {
   const bg = background(g, w, h);
   for (let i = 0; i < n; i++) {
     const p = i * 4, b = Math.max(bg[i], 40), r = g[i] / b;
+    /* mực màu (dấu đỏ, chữ ký xanh): độ đậm màu so với nền */
+    const R = d[p], G = d[p + 1], Bl = d[p + 2], mx = Math.max(R, G, Bl), mn = Math.min(R, G, Bl), chroma = (mx - mn) / b;
+    if (mode === 'color' || ((mode === 'bw' || mode === 'gray') && chroma > .16 && r < .86)) {
+      /* làm trắng nền, tăng độ tương phản và độ đậm màu để dấu, chữ ký rõ */
+      const f = 255 / b; let y = g[i] * f, v = [R * f, G * f, Bl * f];
+      /* nét có màu thật thì tăng màu; chữ đen, xám thì bớt ám màu cho đen sạch */
+      const sat = chroma > .2 ? (mode === 'color' ? 1.35 : 1.6) : chroma > .12 ? 1 : .5;
+      /* nền giấy (gần sáng bằng nền) đưa hẳn về trắng, khỏi ngả vàng */
+      let wb = (r - .6) / .22; wb = wb < 0 ? 0 : wb > 1 ? 1 : wb; wb = wb * wb * (3 - 2 * wb);
+      if (chroma > .16 && r < .8) wb *= .3;   // chỉ giữ màu cho nét mực, không giữ màu nền giấy
+      for (let k = 0; k < 3; k++) { let c = y + (v[k] - y) * sat; c = (c - 128) * 1.15 + 128 + 6; c = c + (255 - c) * wb; d[p + k] = c < 0 ? 0 : c > 255 ? 255 : c }
+      continue;
+    }
     if (mode === 'bw') { let v = (r - .48) / .42; v = v < 0 ? 0 : v > 1 ? 1 : v; v = v * v * (3 - 2 * v); d[p] = d[p + 1] = d[p + 2] = v * 255 }
     else if (mode === 'gray') { let v = (r - .1) / .82; v = v < 0 ? 0 : v > 1 ? 1 : v; d[p] = d[p + 1] = d[p + 2] = Math.pow(v, 1.25) * 255 }
-    else { const f = 250 / b; for (let k = 0; k < 3; k++) { const v = d[p + k] * f; d[p + k] = (v - 128) * 1.18 + 128 } }
   }
 }
 
