@@ -343,19 +343,26 @@ function filterImg(id, mode) {
   const { width: w, height: h, data: d } = id, n = w * h, g = new Float32Array(n);
   for (let i = 0; i < n; i++) g[i] = d[i * 4] * .299 + d[i * 4 + 1] * .587 + d[i * 4 + 2] * .114;
   const bg = background(g, w, h);
+  /* cân bằng trắng theo màu giấy (giấy ngả vàng / ánh đèn) để đo màu mực cho đúng */
+  let sr = 0, sg = 0, sb = 0, sn = 0;
+  for (let i = 0; i < n; i += 3) if (g[i] > Math.max(bg[i], 40) * .9) { sr += d[i * 4]; sg += d[i * 4 + 1]; sb += d[i * 4 + 2]; sn++ }
+  const pl = sn ? (sr * .299 + sg * .587 + sb * .114) / sn : 1;
+  const kr = sn ? Math.min(1.6, Math.max(.6, pl / (sr / sn))) : 1, kg = sn ? Math.min(1.6, Math.max(.6, pl / (sg / sn))) : 1, kb = sn ? Math.min(1.6, Math.max(.6, pl / (sb / sn))) : 1;
   for (let i = 0; i < n; i++) {
     const p = i * 4, b = Math.max(bg[i], 40), r = g[i] / b;
-    /* mực màu (dấu đỏ, chữ ký xanh): độ đậm màu so với nền */
+    d[p] = Math.min(255, d[p] * kr); d[p + 1] = Math.min(255, d[p + 1] * kg); d[p + 2] = Math.min(255, d[p + 2] * kb);
+    /* mực màu (dấu đỏ, chữ ký xanh): độ đậm màu so với nền, kể cả mực đỏ đã phai nhạt */
     const R = d[p], G = d[p + 1], Bl = d[p + 2], mx = Math.max(R, G, Bl), mn = Math.min(R, G, Bl), chroma = (mx - mn) / b;
-    const ink = chroma > .16 && r < .86;   // nét mực có màu thật (dấu, chữ ký)
+    const ink = chroma > .085 && r < .92 && (mx - mn) > 14;   // nét mực có màu thật (dấu, chữ ký)
     if (mode === 'color' || ((mode === 'bw' || mode === 'gray') && ink)) {
       /* độ sáng đích: nền giấy thành trắng, chữ đậm lên (giống bộ lọc Xám), nét màu giữ độ đậm vừa */
       let L;
-      if (ink) { let t = (r - .05) / .83; t = t < 0 ? 0 : t > 1 ? 1 : t; L = Math.pow(t, 1.15) * 255 }
+      if (ink) L = Math.max(45, 255 - (1 - r) * 520);   // dấu phai cũng đậm như dấu mới
       else { let t = (r - .15) / .72; t = t < 0 ? 0 : t > 1 ? 1 : t; L = Math.pow(t, 1.7) * 255 }
       /* màu: nét màu thật thì tăng màu; chữ đen, nền giấy thì bớt ám màu cho đen, trắng sạch */
       const f = 255 / b, y = g[i] * f;
-      const sat = ink ? (mode === 'color' ? 1.35 : 1.6) : chroma > .12 && r < .86 ? .9 : .35 * (1 - Math.min(1, Math.max(0, (r - .7) / .2)));
+      /* mực phai (màu nhạt) được tăng màu mạnh hơn để mọi con dấu đậm đều nhau */
+      const sat = ink ? Math.min(3.2, Math.max(mode === 'color' ? 1.35 : 1.6, .6 / chroma)) : .35 * (1 - Math.min(1, Math.max(0, (r - .7) / .2)));
       for (let k = 0; k < 3; k++) { const c = L + ([R, G, Bl][k] * f - y) * sat; d[p + k] = c < 0 ? 0 : c > 255 ? 255 : c }
       continue;
     }

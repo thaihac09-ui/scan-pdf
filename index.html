@@ -119,7 +119,7 @@ legend{font-weight:600;margin-bottom:6px}
 </style>
 </head>
 <body>
-<header><div><h1>Scan PDF <small id="ver" style="font-size:11px;font-weight:500;opacity:.6">bản 10</small></h1><span id="cnt">Chưa có trang nào</span></div></header>
+<header><div><h1>Scan PDF <small id="ver" style="font-size:11px;font-weight:500;opacity:.6">bản 11</small></h1><span id="cnt">Chưa có trang nào</span></div></header>
 <div class="warn" id="inapp" hidden><span>Bạn đang mở app bên trong Zalo/Viber/Facebook nên <b>không gửi hay lưu file PDF được</b>. Hãy mở bằng Chrome.</span><a id="openChrome" href="#">Mở bằng Chrome</a></div>
 <main id="main"></main>
 <nav class="bar"><div>
@@ -176,7 +176,7 @@ legend{font-weight:600;margin-bottom:6px}
 const $ = s => document.querySelector(s);
 const MAX = 2400;
 /* Tự lấy bản mới nhất: trang web được lưu đệm, nên hỏi số phiên bản thật rồi tải lại nếu cũ */
-const APP_VER = 10;
+const APP_VER = 11;
 fetch('version.json?t=' + Date.now(), { cache: 'no-store' }).then(r => r.json()).then(j => {
   if (j && j.v > APP_VER && !sessionStorage.getItem('upd' + j.v)) { sessionStorage.setItem('upd' + j.v, '1'); location.replace(location.pathname + '?v=' + j.v) }
 }).catch(() => {});const FILTERS = [['color', 'Màu'], ['bw', 'Trắng đen'], ['gray', 'Xám'], ['orig', 'Ảnh gốc']];
@@ -246,7 +246,7 @@ function detect(c) {
 let WK = null, wid = 0, cvOk = false;
 const pend = new Map();
 try {
-  WK = new Worker('worker.js?v=16');
+  WK = new Worker('worker.js?v=19');
   WK.onmessage = e => {
     const d = e.data; if (d.type === 'cv') { cvOk = d.ready; return }
     const p = pend.get(d.id); if (!p) return; pend.delete(d.id); d.err ? p.rej(new Error(d.err)) : p.res(d);
