@@ -347,15 +347,16 @@ function filterImg(id, mode) {
     const p = i * 4, b = Math.max(bg[i], 40), r = g[i] / b;
     /* mực màu (dấu đỏ, chữ ký xanh): độ đậm màu so với nền */
     const R = d[p], G = d[p + 1], Bl = d[p + 2], mx = Math.max(R, G, Bl), mn = Math.min(R, G, Bl), chroma = (mx - mn) / b;
-    if (mode === 'color' || ((mode === 'bw' || mode === 'gray') && chroma > .16 && r < .86)) {
-      /* làm trắng nền, tăng độ tương phản và độ đậm màu để dấu, chữ ký rõ */
-      const f = 255 / b; let y = g[i] * f, v = [R * f, G * f, Bl * f];
-      /* nét có màu thật thì tăng màu; chữ đen, xám thì bớt ám màu cho đen sạch */
-      const sat = chroma > .2 ? (mode === 'color' ? 1.35 : 1.6) : chroma > .12 ? 1 : .5;
-      /* nền giấy (gần sáng bằng nền) đưa hẳn về trắng, khỏi ngả vàng */
-      let wb = (r - .6) / .22; wb = wb < 0 ? 0 : wb > 1 ? 1 : wb; wb = wb * wb * (3 - 2 * wb);
-      if (chroma > .16 && r < .8) wb *= .3;   // chỉ giữ màu cho nét mực, không giữ màu nền giấy
-      for (let k = 0; k < 3; k++) { let c = y + (v[k] - y) * sat; c = (c - 128) * 1.15 + 128 + 6; c = c + (255 - c) * wb; d[p + k] = c < 0 ? 0 : c > 255 ? 255 : c }
+    const ink = chroma > .16 && r < .86;   // nét mực có màu thật (dấu, chữ ký)
+    if (mode === 'color' || ((mode === 'bw' || mode === 'gray') && ink)) {
+      /* độ sáng đích: nền giấy thành trắng, chữ đậm lên (giống bộ lọc Xám), nét màu giữ độ đậm vừa */
+      let L;
+      if (ink) { let t = (r - .05) / .83; t = t < 0 ? 0 : t > 1 ? 1 : t; L = Math.pow(t, 1.15) * 255 }
+      else { let t = (r - .15) / .72; t = t < 0 ? 0 : t > 1 ? 1 : t; L = Math.pow(t, 1.7) * 255 }
+      /* màu: nét màu thật thì tăng màu; chữ đen, nền giấy thì bớt ám màu cho đen, trắng sạch */
+      const f = 255 / b, y = g[i] * f;
+      const sat = ink ? (mode === 'color' ? 1.35 : 1.6) : chroma > .12 && r < .86 ? .9 : .35 * (1 - Math.min(1, Math.max(0, (r - .7) / .2)));
+      for (let k = 0; k < 3; k++) { const c = L + ([R, G, Bl][k] * f - y) * sat; d[p + k] = c < 0 ? 0 : c > 255 ? 255 : c }
       continue;
     }
     if (mode === 'bw') { let v = (r - .48) / .42; v = v < 0 ? 0 : v > 1 ? 1 : v; v = v * v * (3 - 2 * v); d[p] = d[p + 1] = d[p + 2] = v * 255 }
@@ -391,6 +392,8 @@ async function processPage(m) {
   }
   const [W, H] = outSize(quad, sw, sh, 2400);
   const out = cv ? cvWarp(img, quad, W, H) : jsWarp(img, quad, W, H);
+  /* góc gấp / góc rách: phần nền bàn lọt vào góc trang được tô lại bằng màu giấy */
+  if (found) { try { fillCorners(out) } catch (e) {} }
   /* lần đầu: tự xoay 180° nếu chữ đang lộn ngược */
   let rot = m.rot;
   if (m.autoRot) { try { if (upsideDown(out).flip) rot = 2 } catch (e) {} }
@@ -420,6 +423,47 @@ function longest4(P) {
     const p = cross(L1, L2); if (!p) return null; q.push(p);
   }
   return q;
+}
+
+/* Tô góc gấp: ở mỗi góc trang đã nắn, loang từ đúng điểm góc qua các điểm KHÔNG giống màu giấy
+   (mặt bàn lọt vào chỗ góc bị gấp), rồi tô vùng đó bằng màu giấy lấy ngay cạnh góc. */
+function fillCorners(id) {
+  const W = id.width, H = id.height, d = id.data, R = Math.round(Math.min(W, H) * .3);
+  for (let k = 0; k < 4; k++) {
+    const cx = k === 1 || k === 2 ? W - 1 : 0, cy = k >= 2 ? H - 1 : 0, sx = cx ? -1 : 1, sy = cy ? -1 : 1;
+    /* màu giấy: những điểm sáng nhất trong ô vuông quanh góc */
+    const lum = [], at = (x, y) => (y * W + x) * 4;
+    for (let j = 0; j < R; j += 3) for (let i = 0; i < R; i += 3) { const p = at(cx + sx * i, cy + sy * j); lum.push([d[p] * .299 + d[p + 1] * .587 + d[p + 2] * .114, p]) }
+    lum.sort((a, b) => b[0] - a[0]);
+    const top = lum.slice(0, Math.max(10, lum.length * .3 | 0)); let pr = 0, pg = 0, pb = 0;
+    for (const [, p] of top) { pr += d[p]; pg += d[p + 1]; pb += d[p + 2] } pr /= top.length; pg /= top.length; pb /= top.length;
+    const paperL = pr * .299 + pg * .587 + pb * .114; if (paperL < 90) continue;
+    const notPaper = p => { const dr = d[p] - pr, dg = d[p + 1] - pg, db = d[p + 2] - pb; const l = d[p] * .299 + d[p + 1] * .587 + d[p + 2] * .114; return l < paperL * .78 || Math.sqrt(dr * dr + dg * dg + db * db) > 70 };
+    if (!notPaper(at(cx, cy)) && !notPaper(at(cx + sx * 2, cy + sy * 2))) continue;   // góc vẫn là giấy
+    /* loang trong ô R×R quanh góc */
+    const seen = new Uint8Array(R * R), st = [0], idx = (i, j) => j * R + i; seen[0] = 1; let n = 0, over = false;
+    const cells = [];
+    while (st.length) {
+      const v = st.pop(), i = v % R, j = (v / R) | 0; cells.push(v); n++;
+      if (i >= R - 2 || j >= R - 2) over = true;
+      for (const [di, dj] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) {
+        const ni = i + di, nj = j + dj; if (ni < 0 || nj < 0 || ni >= R || nj >= R) continue;
+        const q = idx(ni, nj); if (seen[q]) continue; seen[q] = 1;
+        /* chỉ đi qua vùng mặt bàn "dày" (điểm lệch vào trong 4 điểm cũng là mặt bàn), không chạy theo viền mỏng dọc mép */
+        const ii = Math.min(R - 1, ni + 4), jj = Math.min(R - 1, nj + 4);
+        if (notPaper(at(cx + sx * ni, cy + sy * nj)) && notPaper(at(cx + sx * ii, cy + sy * jj))) st.push(q);
+      }
+    }
+    if (over || n < 20) continue;            // loang ra quá xa: không phải góc gấp, bỏ qua cho an toàn
+    /* nới vùng thêm 3 điểm để xoá viền mép gấp, rồi tô màu giấy */
+    const mask = new Uint8Array(R * R); for (const v of cells) mask[v] = 1;
+    for (let pass = 0; pass < 6; pass++) {
+      const add = [];
+      for (let j = 0; j < R; j++) for (let i = 0; i < R; i++) if (!mask[idx(i, j)] && ((i > 0 && mask[idx(i - 1, j)]) || (j > 0 && mask[idx(i, j - 1)]) || (i < R - 1 && mask[idx(i + 1, j)]) || (j < R - 1 && mask[idx(i, j + 1)]))) add.push(idx(i, j));
+      for (const v of add) mask[v] = 1;
+    }
+    for (let v = 0; v < R * R; v++) if (mask[v]) { const p = at(cx + sx * (v % R), cy + sy * ((v / R) | 0)); d[p] = pr; d[p + 1] = pg; d[p + 2] = pb }
+  }
 }
 
 /* Chấm 2–3 khung bằng mức "có mép thật", trả khung tốt nhất */
