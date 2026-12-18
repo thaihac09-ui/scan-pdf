@@ -130,7 +130,7 @@ header .hbtn{margin-top:10px;justify-content:flex-start;align-items:center;flex-
 </style>
 </head>
 <body>
-<header><div><h1>Scan PDF <small id="ver" style="font-size:11px;font-weight:500;opacity:.6">bản 14</small></h1><span id="cnt">Chưa có trang nào</span></div>
+<header><div><h1>Scan PDF <small id="ver" style="font-size:11px;font-weight:500;opacity:.6">bản 15</small></h1><span id="cnt">Chưa có trang nào</span></div>
 <div class="hbtn"><button id="bHist" class="hb">File PDF đã tạo</button><button id="bInst" class="hb" hidden>Cài vào màn hình chính</button></div></header>
 <div class="warn" id="inapp" hidden><span>Bạn đang mở app bên trong Zalo/Viber/Facebook nên <b>không gửi hay lưu file PDF được</b>. Hãy mở bằng Chrome.</span><a id="openChrome" href="#">Mở bằng Chrome</a></div>
 <main id="main"></main>
@@ -199,7 +199,7 @@ header .hbtn{margin-top:10px;justify-content:flex-start;align-items:center;flex-
 const $ = s => document.querySelector(s);
 const MAX = 2400;
 /* Tự lấy bản mới nhất: trang web được lưu đệm, nên hỏi số phiên bản thật rồi tải lại nếu cũ */
-const APP_VER = 14;
+const APP_VER = 15;
 fetch('version.json?t=' + Date.now(), { cache: 'no-store' }).then(r => r.json()).then(j => {
   if (j && j.v > APP_VER && !sessionStorage.getItem('upd' + j.v)) { sessionStorage.setItem('upd' + j.v, '1'); location.replace(location.pathname + '?v=' + j.v) }
 }).catch(() => {});const FILTERS = [['color', 'Màu'], ['bw', 'Trắng đen'], ['gray', 'Xám'], ['orig', 'Ảnh gốc']];
@@ -244,7 +244,7 @@ async function restore() {
       S.pages.push(Object.assign(r, { thumbBlob: r.thumb, thumb: URL.createObjectURL(r.thumb), ready: Promise.resolve(), paper: r.paper || 'a4' }));
       uid = Math.max(uid, id);
     }
-    if (S.pages.length) { render(); toast(`Đã mở lại ${S.pages.length} trang đang làm dở`) }
+    if (S.pages.length) { render(); toast(`Còn ${S.pages.length} trang chụp lần trước`, () => { const old = S.pages.slice(); S.pages = []; invalidate(); toast('Đã xóa các trang cũ', () => { old.forEach(p => { p.dirty = true }); S.pages = old; invalidate() }) }, 'Xóa hết') }
   } catch (e) {}
 }
 
@@ -522,9 +522,9 @@ function render() {
 function invalidate() { S.pdf = null; $('#exDone').hidden = true; render(); persist() }
 
 let toastTimer, undoFn;
-function toast(t, undo) {
-  $('#toastT').textContent = t; $('#toastB').hidden = !undo; undoFn = undo; $('#toast').hidden = false;
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('#toast').hidden = true; undoFn = null }, undo ? 6000 : 3500);
+function toast(t, undo, label) {
+  $('#toastT').textContent = t; $('#toastB').hidden = !undo; $('#toastB').textContent = label || 'Hoàn tác'; undoFn = undo; $('#toast').hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('#toast').hidden = true; undoFn = null }, undo ? (label ? 9000 : 6000) : 3500);
 }
 $('#toastB').onclick = () => { if (undoFn) undoFn(); $('#toast').hidden = true };
 const busy = t => { $('#busy').hidden = !t; if (t) $('#busyT').textContent = t };
@@ -653,18 +653,43 @@ C.ov.addEventListener('pointerdown', async e => {
   setTimeout(() => { if (C.track) C.track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {}) }, 2500);
 });
 /* ảnh tĩnh độ phân giải đầy đủ của camera (nét hơn khung video nhiều khi chụp xa) */
-async function grabPhoto() {
+async function grabPhoto(frame) {
   if (!('ImageCapture' in window) || !C.track || C.torch) return null;
   try {
     C.ic = C.ic || new ImageCapture(C.track);
     const set = {}; try { const pc = await C.ic.getPhotoCapabilities(); if (pc.fillLightMode && pc.fillLightMode.includes('off')) set.fillLightMode = 'off' } catch (e) {}
     const blob = await Promise.race([C.ic.takePhoto(set), new Promise((_, no) => setTimeout(() => no(new Error('chậm')), 4000))]);
-    const bm = await createImageBitmap(blob, { imageOrientation: 'from-image' });
+    let bm = await createImageBitmap(blob, { imageOrientation: 'from-image' });
     const vw = C.vid.videoWidth, vh = C.vid.videoHeight;
-    /* ảnh tĩnh phải cùng chiều (dọc/ngang) và lớn hơn khung video thì mới dùng */
-    if ((bm.width > bm.height) !== (vw > vh) || Math.max(bm.width, bm.height) <= Math.max(vw, vh) * 1.1) { bm.close(); return null }
+    if (Math.max(bm.width, bm.height) <= Math.max(vw, vh) * 1.1) { bm.close(); return null }   // không nét hơn video thì thôi
+    /* ảnh tĩnh nằm ngang theo cảm biến trong khi màn hình dọc: xoay cho khớp, chọn hướng giống khung video nhất */
+    if ((bm.width > bm.height) !== (vw > vh)) {
+      if (!frame) { bm.close(); return null }
+      const dir = bestTurn(bm, frame), o = new OffscreenCanvas(bm.height, bm.width), x = o.getContext('2d');
+      x.translate(o.width / 2, o.height / 2); x.rotate(dir * Math.PI / 2); x.drawImage(bm, -bm.width / 2, -bm.height / 2);
+      bm.close(); bm = o.transferToImageBitmap();
+    }
+    if (dark(bm)) { bm.close(); return null }
     return bm;
   } catch (e) { return null }
+}
+/* ảnh thu nhỏ (độ sáng) của vùng giữa ảnh, khớp tỉ lệ với khung video */
+function lumSmall(src, rot, aw, ah) {
+  const w = 40, h = Math.max(8, Math.round(40 * ah / aw)), c = new OffscreenCanvas(w, h), x = c.getContext('2d', { willReadFrequently: true });
+  const sw = rot ? src.height : src.width, sh = rot ? src.width : src.height, s = Math.min(sw / aw, sh / ah), cw = aw * s, ch = ah * s;
+  x.translate(w / 2, h / 2); x.scale(w / cw, h / ch); if (rot) x.rotate(rot * Math.PI / 2); x.drawImage(src, -src.width / 2, -src.height / 2);
+  const d = x.getImageData(0, 0, w, h).data, g = new Float32Array(w * h); let m = 0;
+  for (let i = 0; i < g.length; i++) { g[i] = d[i * 4] * .3 + d[i * 4 + 1] * .59 + d[i * 4 + 2] * .11; m += g[i] } m /= g.length;
+  let v = 0; for (let i = 0; i < g.length; i++) { g[i] -= m; v += g[i] * g[i] } v = Math.sqrt(v) || 1; for (let i = 0; i < g.length; i++) g[i] /= v; return g;
+}
+function bestTurn(ph, frame) {
+  const ref = lumSmall(frame, 0, frame.width, frame.height), dot = a => a.reduce((s, v, i) => s + v * ref[i], 0);
+  return dot(lumSmall(ph, 1, frame.width, frame.height)) >= dot(lumSmall(ph, -1, frame.width, frame.height)) ? 1 : -1;
+}
+/* ảnh gần như đen (camera chưa kịp sáng lại) */
+function dark(src) {
+  const c = new OffscreenCanvas(32, 32), x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(src, 0, 0, 32, 32);
+  const d = x.getImageData(0, 0, 32, 32).data; let m = 0; for (let i = 0; i < d.length; i += 4) m += d[i] + d[i + 1] + d[i + 2]; return m / (32 * 32 * 3) < 18;
 }
 function drawCam() {
   const c = C.ov, dpr = window.devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight;
@@ -685,17 +710,20 @@ async function shoot() {
   try {
     const vw = C.vid.videoWidth, vh = C.vid.videoHeight, hint0 = C.quad && C.quad.map(p => p.slice());
     let src = null, hint = hint0;
+    /* lấy khung video TRƯỚC khi chụp ảnh tĩnh: ngay sau ảnh tĩnh video có thể đen một lúc */
+    let frame = null;
+    try { frame = await createImageBitmap(C.vid) } catch (e) { frame = mk(vw, vh); frame.getContext('2d').drawImage(C.vid, 0, 0) }
     $('#cHint').textContent = 'Đang chụp ảnh nét…';
-    const ph = await grabPhoto();
+    const ph = await grabPhoto(frame);
     if (ph) {
       /* đổi khung đã khớp lúc ngắm sang toạ độ ảnh tĩnh (cùng tâm, khớp theo cạnh dài) */
       const s = Math.max(ph.width, ph.height) / Math.max(vw, vh), ox = (ph.width - vw * s) / 2, oy = (ph.height - vh * s) / 2;
-      src = ph; hint = hint0 && hint0.map(([a, b]) => [a * s + ox, b * s + oy]);
-    } else {
-      try { src = await createImageBitmap(C.vid) } catch (e) { src = mk(vw, vh); src.getContext('2d').drawImage(C.vid, 0, 0) }
-    }
+      src = ph; hint = hint0 && hint0.map(([a, b]) => [a * s + ox, b * s + oy]); if (frame.close) frame.close();
+    } else src = frame;
+    C.lastPhoto = ph ? `${ph.width}x${ph.height}` : 'video';
+    if (dark(src)) { toast('Ảnh bị tối, hãy chụp lại trang này'); C.stable = 0; C.armed = true; setTimeout(() => { C.busy = false }, 350); return }
     addPage(src, hint, S.book); camCount();
-    C.shotAt = performance.now(); $('#cHint').textContent = S.book ? 'Đã chụp – đang tách 2 trang sách' : `Đã chụp trang ${S.pages.length} – đang tự căn trang`;
+    C.shotAt = performance.now(); $('#cHint').textContent = (S.book ? 'Đã chụp – đang tách 2 trang sách' : `Đã chụp trang ${S.pages.length}`) + (C.lastPhoto === 'video' ? ' (ảnh từ video)' : ` (ảnh nét ${C.lastPhoto})`);
   } catch (e) { toast('Chụp bị lỗi, thử lại') }
   C.stable = 0; setTimeout(() => { C.busy = false }, 350);
 }
@@ -996,7 +1024,7 @@ addEventListener('appinstalled', () => { $('#bInst').hidden = true; toast('Đã 
   }
 }
 render(); restore();
-window.__scan = { S, detect, detectBest, cvReady: () => cvOk, hasWorker: () => !!WK, wcall, addPage, outSize, warp, applyFilter, makePDF, finishPage, render, invalidate, mk, C, DB, buildPDF, persist, restore, ocrPage, onDetect };
+window.__scan = { S, detect, detectBest, cvReady: () => cvOk, hasWorker: () => !!WK, wcall, addPage, outSize, warp, applyFilter, makePDF, finishPage, render, invalidate, mk, C, DB, buildPDF, persist, restore, ocrPage, onDetect, bestTurn, dark };
 }
 </script>
 </body>
