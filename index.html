@@ -242,7 +242,7 @@ function detect(c) {
 let WK = null, wid = 0, cvOk = false;
 const pend = new Map();
 try {
-  WK = new Worker('worker.js?v=3');
+  WK = new Worker('worker.js?v=5');
   WK.onmessage = e => {
     const d = e.data; if (d.type === 'cv') { cvOk = d.ready; return }
     const p = pend.get(d.id); if (!p) return; pend.delete(d.id); d.err ? p.rej(new Error(d.err)) : p.res(d);
@@ -509,27 +509,31 @@ function vidRect() {
 }
 function camLoop(t) {
   if (!C.on) return; requestAnimationFrame(camLoop);
-  if (C.det || t - C.last < 80 || !C.vid.videoWidth || !WK) return; C.last = t; C.det = true;
-  const vw = C.vid.videoWidth, vh = C.vid.videoHeight, k = Math.min(1, 640 / Math.max(vw, vh));
-  /* nhận diện chạy nền trên ảnh thu nhỏ, giao diện vẫn mượt */
-  createImageBitmap(C.vid, { resizeWidth: Math.round(vw * k), resizeHeight: Math.round(vh * k), resizeQuality: 'medium' })
-    .then(bmp => wcall('detect', { bmp }, [bmp]))
+  if (C.det || t - C.last < 50 || !C.vid.videoWidth || !WK) return; C.last = t; C.det = true;
+  const vw = C.vid.videoWidth, vh = C.vid.videoHeight, k = Math.min(1, 480 / Math.max(vw, vh));
+  /* nhận diện nhanh chạy nền trên ảnh thu nhỏ; lúc chụp mới dò kỹ */
+  createImageBitmap(C.vid, { resizeWidth: Math.round(vw * k), resizeHeight: Math.round(vh * k), resizeQuality: 'low' })
+    .then(bmp => wcall('detect', { bmp, fast: true }, [bmp]))
     .then(r => { if (C.on) onDetect(r.quad ? r.quad.map(([x, y]) => [x / k, y / k]) : null, vw, vh) })
     .catch(() => {}).finally(() => { C.det = false });
 }
 function onDetect(q, vw, vh) {
   const diag = Math.hypot(vw, vh);
-  if (q && C.quad) {
+  C.n = (C.n || 0) + 1; if (!q) C.miss = (C.miss || 0) + 1;
+  /* một khung hình lỡ không thấy giấy thì giữ khung cũ, chỉ bỏ khi mất 4 lần liền */
+  if (!q && C.quad && C.miss < 4) { q = C.quad; }
+  else if (q) C.miss = 0;
+  if (q && C.quad && q !== C.quad) {
     const mv = Math.max(...q.map((p, i) => Math.hypot(p[0] - C.quad[i][0], p[1] - C.quad[i][1]))) / diag;
-    if (mv < .02) C.stable += 1; else C.stable = 0;
-    if (mv > .08) C.armed = true;
-    q = q.map((p, i) => [C.quad[i][0] * .4 + p[0] * .6, C.quad[i][1] * .4 + p[1] * .6]);
-  } else { C.stable = 0; if (!q) C.armed = true }
+    if (mv < .03) C.stable += 1; else if (mv > .06) C.stable = 0;
+    if (mv > .1) C.armed = true;
+    q = q.map((p, i) => [C.quad[i][0] * .3 + p[0] * .7, C.quad[i][1] * .3 + p[1] * .7]);
+  } else if (!q) { C.stable = 0; C.armed = true }
   C.quad = q; drawCam();
   const auto = $('#cAuto').checked;
   if (performance.now() - C.shotAt > 1200)
     $('#cHint').textContent = !cvOk ? 'Đang tải bộ nhận diện mép giấy (lần đầu hơi lâu)…' : !q ? 'Đưa cả 4 góc trang giấy vào khung hình' : auto ? (C.armed ? 'Giữ yên máy…' : 'Lật sang trang tiếp theo') : 'Đã khớp mép giấy – bấm nút chụp';
-  if (auto && q && C.armed && C.stable >= 8) { C.armed = false; shoot() }
+  if (auto && q && C.armed && C.stable >= 6) { C.armed = false; shoot() }
 }
 function drawCam() {
   const c = C.ov, dpr = window.devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight;
@@ -732,7 +736,7 @@ $('#exNew').onclick = () => {
   }
 }
 render();
-window.__scan = { S, detect, detectBest, cvReady: () => cvOk, hasWorker: () => !!WK, wcall, addPage, outSize, warp, applyFilter, makePDF, finishPage, render, invalidate, mk };
+window.__scan = { S, detect, detectBest, cvReady: () => cvOk, hasWorker: () => !!WK, wcall, addPage, outSize, warp, applyFilter, makePDF, finishPage, render, invalidate, mk, C };
 }
 </script>
 </body>

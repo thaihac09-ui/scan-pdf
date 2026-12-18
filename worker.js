@@ -34,7 +34,7 @@ async function handle(m) {
   if (m.cmd === 'detect') {
     if (!cv) { m.bmp.close(); return { data: { quad: null, ready: false } } }
     const img = bmpData(m.bmp, 1e9); m.bmp.close();
-    return { data: { quad: findQuad(img), ready: true } };
+    return { data: { quad: findQuad(img, !!m.fast), ready: true } };
   }
   if (m.cmd === 'process') return processPage(m);
   if (m.cmd === 'encode') {
@@ -88,7 +88,7 @@ function angleScore(q) {
 }
 
 /* ---------- tìm 4 góc trang giấy ---------- */
-function findQuad(img) {
+function findQuad(img, fast) {
   const mats = [], T = x => (mats.push(x), x);
   try {
     const W = img.width, H = img.height, total = W * H;
@@ -101,25 +101,32 @@ function findQuad(img) {
     cv.morphologyEx(g, gc, cv.MORPH_CLOSE, kc);                 // xoá chữ in, chỉ còn mảng giấy
     let med; { const h = new Uint32Array(256), d = gc.data; for (let i = 0; i < d.length; i++) h[d[i]]++; let c = 0; for (med = 0; med < 256; med++) { c += h[med]; if (c > d.length / 2) break } }
     const bins = [];
-    for (const [lo, hi] of [[20, 60], [40, 120], [75, 200]]) {
+    const cannyList = fast ? [[30, 90]] : [[20, 60], [40, 120], [75, 200]];
+    for (const [lo, hi] of cannyList) {
       const e = T(new cv.Mat()); cv.Canny(gc, e, lo, hi); cv.dilate(e, e, k3); bins.push([e, cv.RETR_LIST]);
     }
-    const th = T(new cv.Mat()); cv.threshold(gc, th, 0, 255, cv.THRESH_BINARY + cv.THRESH_OTSU);
-    cv.morphologyEx(th, th, cv.MORPH_OPEN, kc); bins.push([th, cv.RETR_EXTERNAL]);
-    /* giấy: ít màu (độ bão hoà thấp) và sáng */
-    const rgb = T(new cv.Mat()), hsv = T(new cv.Mat()), wm = T(new cv.Mat());
+    if (!fast) {
+      const th = T(new cv.Mat()); cv.threshold(gc, th, 0, 255, cv.THRESH_BINARY + cv.THRESH_OTSU);
+      cv.morphologyEx(th, th, cv.MORPH_OPEN, kc); bins.push([th, cv.RETR_EXTERNAL]);
+    }
+    /* "độ giống giấy" = sáng và ít màu: V − 1,5·S, tách giấy trắng khỏi bàn gỗ màu be */
+    const rgb = T(new cv.Mat()), hsv = T(new cv.Mat());
     cv.cvtColor(src, rgb, cv.COLOR_RGBA2RGB); cv.cvtColor(rgb, hsv, cv.COLOR_RGB2HSV);
-    const lo = T(new cv.Mat(H, W, cv.CV_8UC3, new cv.Scalar(0, 0, Math.max(80, med * .75)))), hi = T(new cv.Mat(H, W, cv.CV_8UC3, new cv.Scalar(180, 70, 255)));
-    cv.inRange(hsv, lo, hi, wm); cv.morphologyEx(wm, wm, cv.MORPH_CLOSE, kc); cv.morphologyEx(wm, wm, cv.MORPH_OPEN, kc);
+    const wp = T(new cv.Mat(H, W, cv.CV_8UC1));
+    { const hd = hsv.data, o = wp.data; for (let i = 0, j = 0; i < o.length; i++, j += 3) { const v = hd[j + 2] - 1.5 * hd[j + 1]; o[i] = v < 0 ? 0 : v > 255 ? 255 : v } }
+    cv.GaussianBlur(wp, wp, new cv.Size(5, 5), 0);
+    const wm = T(new cv.Mat()); cv.threshold(wp, wm, 0, 255, cv.THRESH_BINARY + cv.THRESH_OTSU);
+    cv.morphologyEx(wm, wm, cv.MORPH_CLOSE, kc); cv.morphologyEx(wm, wm, cv.MORPH_OPEN, kc);
     bins.push([wm, cv.RETR_EXTERNAL]);
 
-    let best = null;
+    /* gom ứng viên khung 4 góc */
+    const cands = [];
     for (const [b, mode] of bins) {
       const cs = T(new cv.MatVector()), hr = T(new cv.Mat());
       cv.findContours(b, cs, hr, mode, cv.CHAIN_APPROX_SIMPLE);
       for (let i = 0; i < cs.size(); i++) {
         const c = cs.get(i), ca = cv.contourArea(c);
-        if (ca < total * .08) { c.delete(); continue }
+        if (ca < total * .05) { c.delete(); continue }
         const hull = new cv.Mat(); cv.convexHull(c, hull);
         const ha = cv.contourArea(hull), peri = cv.arcLength(hull, true);
         let q = null, rect = false;
@@ -129,28 +136,65 @@ function findQuad(img) {
           ap.delete(); if (n <= 4) break;
         }
         if (!q) {
-          /* như cv.boxPoints */
-          const r = cv.minAreaRect(hull), an = r.angle * Math.PI / 180, b = Math.cos(an) * .5, a = Math.sin(an) * .5, w = r.size.width, h = r.size.height, x = r.center.x, y = r.center.y;
-          const p0 = [x - a * h - b * w, y + b * h - a * w], p1 = [x + a * h - b * w, y - b * h - a * w];
+          const r = cv.minAreaRect(hull), an = r.angle * Math.PI / 180, bb = Math.cos(an) * .5, a = Math.sin(an) * .5, w = r.size.width, h = r.size.height, x = r.center.x, y = r.center.y;
+          const p0 = [x - a * h - bb * w, y + bb * h - a * w], p1 = [x + a * h - bb * w, y - bb * h - a * w];
           q = [p0, p1, [2 * x - p0[0], 2 * y - p0[1]], [2 * x - p1[0], 2 * y - p1[1]]];
           rect = true;
         }
         hull.delete(); c.delete();
         q = order4(q); if (!convex(q)) continue;
-        const qa = area(q); if (qa < total * .08 || qa > total * .995) continue;
+        const qa = area(q); if (qa < total * .05 || qa > total * .98) continue;
         const as = angleScore(q); if (as <= 0) continue;
-        const fill = Math.min(ha, qa) / Math.max(ha, qa);
-        const m = Math.max(W, H) * .012, onB = q.filter(([x, y]) => x < m || y < m || x > W - m || y > H - m).length;
-        let s = (qa / total) * (.4 + .6 * as) * fill * fill * (rect ? .6 : 1);
-        if (onB >= 3) s *= .3;
-        if (!best || s > best.s) best = { q, s };
+        const fill = Math.min(ha, qa) / Math.max(ha, qa); if (fill < .7) continue;
+        cands.push({ q, qa, as, fill, rect });
       }
     }
-    if (!best) return null;
+    if (!cands.length) return null;
+    /* chấm điểm: mỗi cạnh phải nằm đúng trên một đường mép thật và bên trong sáng hơn bên ngoài */
+    const es = T(new cv.Mat()); cv.Canny(g, es, 25, 75);
+    let best = null;
+    cands.sort((x, y) => y.qa - x.qa);
+    for (const c of cands.slice(0, 40)) {
+      const sup = support(c.q, es.data, g.data, W, H);
+      if (sup <= 0) continue;
+      /* khung bám sát viền khung hình thường là cả ảnh chứ không phải tờ giấy */
+      const mb = Math.max(W, H) * .03, nb = c.q.filter(([x, y]) => x < mb || y < mb || x > W - mb || y > H - mb).length;
+      const sc = sup * (.5 + .5 * c.as) * c.fill * Math.sqrt(c.qa / total) * (c.rect ? .7 : 1) * (nb >= 3 ? .25 : nb === 2 ? .7 : 1);
+      if (!best || sc > best.s) best = { q: c.q, s: sc };
+    }
+    if (!best || best.s < .05) return null;
+    if (fast) return best.q;
     const e = T(new cv.Mat()); cv.Canny(gc, e, 30, 90);
     return refine(best.q, e.data, W, H) || best.q;
   } catch (err) { return null }
   finally { for (const m of mats) { try { m.delete() } catch (e) {} } }
+}
+
+/* Mức "có mép thật" của khung: với từng cạnh, đo tỉ lệ điểm có đường viền gần đó
+   và độ chênh sáng trong/ngoài; cạnh yếu nhất quyết định nhiều nhất */
+function support(q, e, g, W, H) {
+  const diag = Math.hypot(W, H), d = Math.max(4, diag * .015), cx = q.reduce((s, p) => s + p[0], 0) / 4, cy = q.reduce((s, p) => s + p[1], 0) / 4;
+  const m = Math.max(W, H) * .02, onBorder = p => p[0] < m || p[1] < m || p[0] > W - m || p[1] > H - m;
+  const at = (x, y) => { x = x | 0; y = y | 0; return x < 0 || y < 0 || x >= W || y >= H ? -1 : y * W + x };
+  const sides = [];
+  for (let k = 0; k < 4; k++) {
+    const a = q[k], b = q[(k + 1) % 4];
+    if (onBorder(a) && onBorder(b)) { sides.push(.55); continue }      // cạnh trùng mép khung hình
+    const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy);
+    let nx = -dy / L, ny = dx / L;
+    const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2; if ((cx - mx) * nx + (cy - my) * ny < 0) { nx = -nx; ny = -ny }  // pháp tuyến hướng vào trong
+    let hit = 0, n = 0, din = 0, dout = 0, nc = 0;
+    for (let t = .06; t <= .94; t += .022) {
+      const px = a[0] + dx * t, py = a[1] + dy * t; n++;
+      for (let o = -2; o <= 2; o++) { const i = at(px + nx * o, py + ny * o); if (i >= 0 && e[i]) { hit++; break } }
+      const ii = at(px + nx * d, py + ny * d), io = at(px - nx * d, py - ny * d);
+      if (ii >= 0 && io >= 0) { din += g[ii]; dout += g[io]; nc++ }
+    }
+    const cov = hit / n, diff = nc ? (din - dout) / nc : 0, con = Math.min(1, Math.max(diff, Math.abs(diff) * .4) / 22);
+    sides.push(cov * (.3 + .7 * con));
+  }
+  const mn = Math.min(...sides), avg = sides.reduce((s, v) => s + v, 0) / 4;
+  return (2 * mn + avg) / 3;
 }
 
 /* Căn từng cạnh theo đường thẳng thật của mép giấy rồi lấy giao điểm làm góc */
